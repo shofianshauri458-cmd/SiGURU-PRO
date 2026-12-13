@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calculator, Printer, Save, SlidersHorizontal } from 'lucide-react';
+import { Calculator, Printer, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type {
   GradeRecord,
   GradingFormula,
@@ -12,6 +12,7 @@ import type {
 import {
   computeFinalScoreAndPredicate,
   computeGradeStats,
+  hasAnyGradeScore,
   validateGradingFormula,
   validateScoreInput,
 } from '../utils/calculations';
@@ -26,6 +27,7 @@ interface GradesViewProps {
   currentUser: UserAccount;
   onSaveGrades: (records: GradeRecord[]) => void;
   onUpdateFormula: (formula: GradingFormula) => void;
+  onClearAllGrades?: () => void;
 }
 
 interface ScoreDraft {
@@ -46,7 +48,9 @@ export const GradesView: React.FC<GradesViewProps> = ({
   currentUser,
   onSaveGrades,
   onUpdateFormula,
+  onClearAllGrades,
 }) => {
+  const [confirmClearGrades, setConfirmClearGrades] = useState(false);
   const allowedClasses = useMemo(() => {
     if (currentUser.role === 'admin' || currentUser.permissions.allowedClassIds.length === 0) {
       return classes;
@@ -125,21 +129,23 @@ export const GradesView: React.FC<GradesViewProps> = ({
   }, [classStudents, drafts, school.gradingFormula]);
 
   const summaryStats = useMemo(() => {
-    const fakeRecords: GradeRecord[] = liveComputedRows.map((row) => ({
-      id: row.student.id,
-      studentId: row.student.id,
-      classId: selectedClassId,
-      subject: selectedSubject,
-      teacherId: selectedTeacherId,
-      academicYear: school.activeYear,
-      semester: school.activeSemester,
-      ...row.parsed,
-      finalScore: row.calc.finalScore,
-      predicate: row.calc.predicate,
-      passed: row.calc.passed,
-      version: 1,
-      updatedAt: '',
-    }));
+    const fakeRecords: GradeRecord[] = liveComputedRows
+      .filter((row) => hasAnyGradeScore(row.parsed))
+      .map((row) => ({
+        id: row.student.id,
+        studentId: row.student.id,
+        classId: selectedClassId,
+        subject: selectedSubject,
+        teacherId: selectedTeacherId,
+        academicYear: school.activeYear,
+        semester: school.activeSemester,
+        ...row.parsed,
+        finalScore: row.calc.finalScore,
+        predicate: row.calc.predicate,
+        passed: row.calc.passed,
+        version: 1,
+        updatedAt: '',
+      }));
     return computeGradeStats(fakeRecords);
   }, [liveComputedRows, selectedClassId, selectedSubject, selectedTeacherId, school]);
 
@@ -260,6 +266,16 @@ export const GradesView: React.FC<GradesViewProps> = ({
             <Printer className="w-4 h-4" />
             <span>Cetak Daftar Nilai</span>
           </button>
+          {onClearAllGrades && grades.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmClearGrades(true)}
+              className="px-3.5 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-2"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Kosongkan Nilai</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleSaveAll}
@@ -431,6 +447,33 @@ export const GradesView: React.FC<GradesViewProps> = ({
           </table>
         </div>
       </div>
+      {confirmClearGrades && onClearAllGrades && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-surface max-w-md w-full rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Kosongkan Semua Data Nilai?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Seluruh data nilai siswa yang tersimpan ({grades.length} data) dan diagram perkembangan nilai di Dashboard akan dikosongkan seketika.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmClearGrades(false)} className="px-4 py-2 rounded-xl border text-sm">
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearGrades(false);
+                  onClearAllGrades();
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold"
+              >
+                Ya, Kosongkan Nilai
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

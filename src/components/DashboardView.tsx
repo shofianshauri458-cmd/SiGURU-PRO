@@ -5,6 +5,7 @@ import {
   CalendarCheck,
   CheckCircle2,
   ClipboardList,
+  Database,
   FileSpreadsheet,
   FileText,
   GraduationCap,
@@ -16,7 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { AppDatabase, NavSection, UserAccount } from '../types';
-import { computeAttendanceStats, computeGradeStats } from '../utils/calculations';
+import { computeDashboardSummary } from '../utils/calculations';
 
 interface DashboardViewProps {
   db: AppDatabase;
@@ -32,29 +33,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onMarkNotificationsRead,
 }) => {
   const today = new Date().toISOString().slice(0, 10);
-  const activeStudents = db.students.filter((s) => s.status === 'Aktif');
   const activeTeachers = db.teachers.filter((t) => t.isActive);
   const homeroomCount = db.classes.filter((c) => Boolean(c.homeroomTeacherId)).length;
 
-  const todayAttendance = db.attendance.filter((a) => a.date === today);
-  const todayStats = computeAttendanceStats(todayAttendance);
-  const overallStats = computeAttendanceStats(db.attendance);
-  const gradeStats = computeGradeStats(db.grades);
-
-  // Build 5-day attendance trend for SVG bar chart
-  const uniqueDates = Array.from(new Set(db.attendance.map((a) => a.date))).sort().slice(-5);
-  const attendanceTrend = uniqueDates.map((d) => {
-    const dayRecords = db.attendance.filter((a) => a.date === d);
-    const stats = computeAttendanceStats(dayRecords);
-    return { date: d.slice(5), rate: stats.presentRate, count: dayRecords.length };
-  });
-
-  // Build subject average trend for SVG chart
-  const subjectsWithGrades = Array.from(new Set(db.grades.map((g) => g.subject)));
-  const subjectAverages = subjectsWithGrades.map((subj) => {
-    const sGrades = db.grades.filter((g) => g.subject === subj);
-    const sStats = computeGradeStats(sGrades);
-    return { subject: subj, avg: sStats.average, passRate: sStats.passRate };
+  const {
+    activeStudents,
+    todayStats,
+    overallStats,
+    attendanceTrend,
+    gradeStats,
+    subjectAverages,
+  } = computeDashboardSummary({
+    students: db.students,
+    attendance: db.attendance,
+    grades: db.grades,
+    today,
   });
 
   const unreadCount = db.notifications.filter((n) => !n.read).length;
@@ -67,6 +60,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     icon: React.ReactNode;
     visible: boolean;
   }> = [
+    { id: 'master-data', label: 'Master Data Sheets', desc: 'Satu Google Sheets HP & Laptop', icon: <Database className="w-5 h-5" />, visible: true },
     { id: 'school', label: 'Identitas Sekolah', desc: 'Profil & logo sekolah', icon: <School className="w-5 h-5" />, visible: isAdmin || currentUser.permissions.canManageSchool },
     { id: 'users', label: 'Data User & Akses', desc: 'Akun admin, guru & izin', icon: <Shield className="w-5 h-5" />, visible: isAdmin || currentUser.permissions.canManageUsers },
     { id: 'teachers', label: 'Data Guru', desc: 'Profil pendidik & mapel', icon: <UserCheck className="w-5 h-5" />, visible: isAdmin || currentUser.permissions.canManageTeachers },
@@ -177,7 +171,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Persentase kehadiran hari ini:{' '}
               <span className="font-mono font-semibold text-blue-700 dark:text-blue-300 tabular-nums">
-                {todayStats.total > 0 ? `${todayStats.presentRate}%` : `${overallStats.presentRate}% (Rekap Keseluruhan)`}
+                {todayStats.total > 0
+                  ? `${todayStats.presentRate}%`
+                  : overallStats.total > 0
+                    ? `${overallStats.presentRate}% (Rekap Keseluruhan)`
+                    : '0%'}
               </span>
             </p>
           </div>

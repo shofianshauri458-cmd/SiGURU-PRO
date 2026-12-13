@@ -45,9 +45,23 @@ export interface FirestoreErrorInfo {
 }
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const configuredFirestoreDbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+export const db = configuredFirestoreDbId ? getFirestore(app, configuredFirestoreDbId) : getFirestore(app);
 export const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
+
+export const WORKSPACE_SCOPES = [
+  'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/drive.file',
+] as const;
+
+for (const scope of WORKSPACE_SCOPES) {
+  googleProvider.addScope(scope);
+}
+
+// Strict in-memory cache for Google Workspace OAuth access token (never persisted to storage)
+let cachedWorkspaceAccessToken: string | null = null;
+let isWorkspaceSigningIn = false;
 
 // Enable offline persistence when supported by browser
 if (typeof window !== 'undefined') {
@@ -100,16 +114,54 @@ if (typeof window !== 'undefined') {
 }
 
 export async function signInWithGoogleFirebase(): Promise<FirebaseUser> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+  isWorkspaceSigningIn = true;
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (credential?.accessToken) {
+      cachedWorkspaceAccessToken = credential.accessToken;
+    }
+    return result.user;
+  } finally {
+    isWorkspaceSigningIn = false;
+  }
+}
+
+export async function signInWithGoogleWorkspace(): Promise<{ user: FirebaseUser; accessToken: string }> {
+  isWorkspaceSigningIn = true;
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      throw new Error('Token akses Google Sheets & Drive tidak diterima. Silakan coba login ulang.');
+    }
+    cachedWorkspaceAccessToken = credential.accessToken;
+    return { user: result.user, accessToken: credential.accessToken };
+  } finally {
+    isWorkspaceSigningIn = false;
+  }
+}
+
+export function getWorkspaceAccessToken(): string | null {
+  return cachedWorkspaceAccessToken;
+}
+
+export function clearWorkspaceAccessToken(): void {
+  cachedWorkspaceAccessToken = null;
 }
 
 export async function signOutFirebase(): Promise<void> {
+  cachedWorkspaceAccessToken = null;
   await signOut(auth);
 }
 
 export function subscribeFirebaseAuth(callback: (user: FirebaseUser | null) => void): () => void {
-  return onAuthStateChanged(auth, callback);
+  return onAuthStateChanged(auth, (user) => {
+    if (!user && !isWorkspaceSigningIn) {
+      cachedWorkspaceAccessToken = null;
+    }
+    callback(user);
+  });
 }
 
 export async function syncSchoolSnapshotToFirestore(database: AppDatabase): Promise<{ synced: boolean; message: string }> {

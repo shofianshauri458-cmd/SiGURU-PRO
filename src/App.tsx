@@ -3,6 +3,7 @@ import {
   BookOpen,
   CalendarCheck,
   ClipboardList,
+  Database,
   FileSpreadsheet,
   FileText,
   GraduationCap,
@@ -29,6 +30,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { GradesView } from './components/GradesView';
 import { ImportExportView } from './components/ImportExportView';
 import { LessonDocsView } from './components/LessonDocsView';
+import { MasterDataView } from './components/MasterDataView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ReportsCenterView } from './components/ReportsCenterView';
@@ -41,6 +43,7 @@ import { useAppDatabase } from './hooks/useAppDatabase';
 import type { NavSection } from './types';
 import {
   assignHomeroomTeacher,
+  hasAnyGradeScore,
   recalculateAllGrades,
   upsertAttendanceBatch,
 } from './utils/calculations';
@@ -119,6 +122,7 @@ function GuruAdminProApp() {
 
   const navItems: Array<{ id: NavSection; label: string; icon: React.ReactNode; visible: boolean }> = [
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" />, visible: true },
+    { id: 'master-data', label: 'Master Data Sheets', icon: <Database className="w-4 h-4" />, visible: true },
     { id: 'school', label: 'Identitas Sekolah', icon: <School className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canManageSchool },
     { id: 'users', label: 'Data User & Akses', icon: <Shield className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canManageUsers },
     { id: 'teachers', label: 'Data Guru', icon: <UserCheck className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canManageTeachers },
@@ -452,10 +456,27 @@ function GuruAdminProApp() {
               }}
               onDelete={(id) => {
                 updateDb(
-                  (prev) => ({ ...prev, students: prev.students.filter((s) => s.id !== id) }),
+                  (prev) => ({
+                    ...prev,
+                    students: prev.students.filter((s) => s.id !== id),
+                    attendance: prev.attendance.filter((a) => a.studentId !== id),
+                    grades: prev.grades.filter((g) => g.studentId !== id),
+                  }),
                   { module: 'Data Siswa', action: `Menghapus siswa (${id})` }
                 );
                 notify('Data siswa dihapus.', 'info');
+              }}
+              onClearAll={() => {
+                updateDb(
+                  (prev) => ({
+                    ...prev,
+                    students: [],
+                    attendance: [],
+                    grades: [],
+                  }),
+                  { module: 'Data Siswa', action: 'Mengosongkan seluruh data siswa' }
+                );
+                notify('Seluruh data siswa dan rekapan terkait dikosongkan.', 'info');
               }}
             />
           )}
@@ -507,12 +528,22 @@ function GuruAdminProApp() {
                 updateDb(
                   (prev) => {
                     const map = new Map(prev.grades.map((g) => [g.id, g]));
-                    for (const rec of records) map.set(rec.id, rec);
+                    for (const rec of records) {
+                      if (hasAnyGradeScore(rec)) map.set(rec.id, rec);
+                      else map.delete(rec.id);
+                    }
                     return { ...prev, grades: Array.from(map.values()) };
                   },
                   { module: 'Penilaian Siswa', action: `Menyimpan ${records.length} nilai mapel ${records[0]?.subject ?? ''}` }
                 );
                 notify(`${records.length} data nilai berhasil disimpan.`);
+              }}
+              onClearAllGrades={() => {
+                updateDb(
+                  (prev) => ({ ...prev, grades: [] }),
+                  { module: 'Penilaian Siswa', action: 'Mengosongkan seluruh data nilai siswa' }
+                );
+                notify('Seluruh data nilai siswa dikosongkan.', 'info');
               }}
               onUpdateFormula={(formula) => {
                 updateDb(
@@ -562,6 +593,26 @@ function GuruAdminProApp() {
           )}
 
           {activeNav === 'reports' && <ReportsCenterView db={db} currentUser={currentUser} />}
+
+          {activeNav === 'master-data' && (
+            <MasterDataView
+              db={db}
+              currentUser={currentUser}
+              isOnline={isOnline}
+              onRestoreJson={restoreDatabase}
+              onSyncLogged={(action) => {
+                updateDb(
+                  (prev) => ({
+                    ...prev,
+                    lastSyncedAt: new Date().toISOString(),
+                    pendingSyncCount: 0,
+                  }),
+                  { module: 'Master Data Sheets', action, type: 'sync' }
+                );
+              }}
+              notify={notify}
+            />
+          )}
 
           {activeNav === 'import-export' && (
             <ImportExportView
@@ -618,6 +669,7 @@ function GuruAdminProApp() {
               syncConflicts={syncConflicts}
               onToggleTheme={() => setIsDark((p) => !p)}
               onSyncNow={runSyncNow}
+              onOpenMasterData={() => navigateTo('master-data')}
               onSimulateConflict={simulateConflict}
               onResolveConflict={resolveConflict}
               onRestoreJson={restoreDatabase}

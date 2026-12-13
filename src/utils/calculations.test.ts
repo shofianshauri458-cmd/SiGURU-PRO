@@ -5,11 +5,13 @@ import {
   buildStudentExportRow,
   buildStudentTemplateRow,
   computeAttendanceStats,
+  computeDashboardSummary,
   computeFinalScoreAndPredicate,
   computeGradeStats,
   detectEditConflict,
   formatClassToastLabel,
   formatCombinedNisNisn,
+  hasAnyGradeScore,
   parseCombinedNisNisn,
   upsertAttendanceBatch,
   validateClassPayload,
@@ -17,7 +19,7 @@ import {
   validateStudentImportRows,
   validateStudentPayload,
 } from './calculations';
-import type { GradingFormula, SchoolClass, Student, WaliKelasAssignment } from '../types';
+import type { AttendanceRecord, GradeRecord, GradingFormula, SchoolClass, Student, WaliKelasAssignment } from '../types';
 
 const baseFormula: GradingFormula = {
   dailyWeight: 40,
@@ -279,4 +281,117 @@ test('class payload validation requires class name and formats toast labels clea
   assert.equal(formatClassToastLabel('kelas X. 1'), 'kelas X. 1');
   assert.equal(formatClassToastLabel('X Merdeka 1'), 'Kelas X Merdeka 1');
 });
+
+test('computeDashboardSummary clears all chart and recap stats immediately when students or grades are empty', () => {
+  const sampleStudent: Student = {
+    id: 'SIS-1',
+    nis: '1001',
+    nisn: '',
+    fullName: 'Raka Pratama',
+    gender: 'L',
+    birthPlace: '',
+    birthDate: '',
+    address: '',
+    parentName: '',
+    parentPhone: '',
+    parentEmail: '',
+    classId: 'CLS-1',
+    entryYear: '2026',
+    status: 'Aktif',
+    photoUrl: '',
+    academicHistory: [],
+    version: 1,
+    updatedAt: '2026-12-12T00:00:00Z',
+  };
+  const sampleAttendance: AttendanceRecord[] = [
+    {
+      id: 'SIS-1_2026-12-12',
+      studentId: 'SIS-1',
+      classId: 'CLS-1',
+      date: '2026-12-12',
+      status: 'H',
+      note: '',
+      recordedBy: 'Admin',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      version: 1,
+      updatedAt: '2026-12-12T00:00:00Z',
+    },
+  ];
+  const sampleGrades: GradeRecord[] = [
+    {
+      id: 'G1',
+      studentId: 'SIS-1',
+      classId: 'CLS-1',
+      subject: 'Matematika',
+      teacherId: 'GUR-1',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      nh1: 90,
+      nh2: 90,
+      nh3: null,
+      nh4: null,
+      pts: 90,
+      pas: 90,
+      finalScore: 90,
+      predicate: 'A',
+      passed: true,
+      version: 1,
+      updatedAt: '2026-12-12T00:00:00Z',
+    },
+  ];
+
+  // With populated student & grade data
+  const populated = computeDashboardSummary({
+    students: [sampleStudent],
+    attendance: sampleAttendance,
+    grades: sampleGrades,
+    today: '2026-12-12',
+  });
+  assert.equal(populated.activeStudents.length, 1);
+  assert.equal(populated.todayStats.presentRate, 100);
+  assert.equal(populated.attendanceTrend.length, 1);
+  assert.equal(populated.subjectAverages.length, 1);
+  assert.equal(populated.gradeStats.average, 90);
+
+  // When all students are empty (even if orphaned attendance/grade records linger)
+  const emptyStudents = computeDashboardSummary({
+    students: [],
+    attendance: sampleAttendance,
+    grades: sampleGrades,
+    today: '2026-12-12',
+  });
+  assert.equal(emptyStudents.activeStudents.length, 0);
+  assert.equal(emptyStudents.todayStats.total, 0);
+  assert.equal(emptyStudents.todayStats.presentRate, 0);
+  assert.equal(emptyStudents.overallStats.total, 0);
+  assert.equal(emptyStudents.overallStats.presentRate, 0);
+  assert.deepEqual(emptyStudents.attendanceTrend, []);
+  assert.equal(emptyStudents.gradeStats.average, 0);
+  assert.equal(emptyStudents.gradeStats.passRate, 0);
+  assert.deepEqual(emptyStudents.subjectAverages, []);
+
+  // When grades are cleared or contain only null components
+  const blankGrade: GradeRecord = {
+    ...sampleGrades[0],
+    nh1: null,
+    nh2: null,
+    nh3: null,
+    nh4: null,
+    pts: null,
+    pas: null,
+    finalScore: 0,
+  };
+  assert.equal(hasAnyGradeScore(blankGrade), false);
+  const emptyGrades = computeDashboardSummary({
+    students: [sampleStudent],
+    attendance: sampleAttendance,
+    grades: [blankGrade],
+    today: '2026-12-12',
+  });
+  assert.equal(emptyGrades.gradeStats.count, 0);
+  assert.equal(emptyGrades.gradeStats.average, 0);
+  assert.deepEqual(emptyGrades.subjectAverages, []);
+});
+
 

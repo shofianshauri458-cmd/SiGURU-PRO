@@ -17,6 +17,7 @@ interface StudentsViewProps {
   onAdd: (student: Student) => void;
   onUpdate: (student: Student) => void;
   onDelete: (id: string) => void;
+  onClearAll?: () => void;
 }
 
 export const StudentsView: React.FC<StudentsViewProps> = ({
@@ -27,7 +28,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   onAdd,
   onUpdate,
   onDelete,
+  onClearAll,
 }) => {
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [query, setQuery] = useState('');
   const [classFilter, setClassFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | StudentStatus>('ALL');
@@ -234,6 +237,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <Printer className="w-4 h-4" />
             <span>Cetak Data Siswa</span>
           </button>
+          {canEdit && onClearAll && students.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmClearAll(true)}
+              className="px-3.5 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-2"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Kosongkan Siswa</span>
+            </button>
+          )}
           {canEdit && (
             <button
               type="button"
@@ -523,6 +536,34 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   <p className="text-slate-600 dark:text-slate-300 mt-1">{ev.description}</p>
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Confirm Clear All Students Modal */}
+      {confirmClearAll && onClearAll && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-surface max-w-md w-full rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Kosongkan Semua Data Siswa?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Seluruh data siswa ({students.length} siswa) beserta rekapan absensi dan nilai di Dashboard akan dikosongkan seketika.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmClearAll(false)} className="px-4 py-2 rounded-xl border text-sm">
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearAll(false);
+                  onClearAll();
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold"
+              >
+                Ya, Kosongkan Semua
+              </button>
             </div>
           </div>
         </div>

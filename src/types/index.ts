@@ -18,8 +18,18 @@ export type NavSection =
   | 'grades'
   | 'lesson-docs'
   | 'reports'
+  | 'master-data'
   | 'import-export'
   | 'settings';
+
+export interface MasterSheetBinding {
+  spreadsheetId: string;
+  spreadsheetTitle: string;
+  spreadsheetUrl: string;
+  lastPushedAt?: string;
+  lastPulledAt?: string;
+  deviceLabel?: string;
+}
 
 export interface GradingFormula {
   dailyWeight: number; // e.g. 40

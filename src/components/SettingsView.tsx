@@ -32,6 +32,7 @@ interface SettingsViewProps {
   syncConflicts: SyncConflict[];
   onToggleTheme: () => void;
   onSyncNow: () => void;
+  onOpenMasterData?: () => void;
   onSimulateConflict: () => void;
   onResolveConflict: (id: string, choice: 'local' | 'remote') => void;
   onRestoreJson: (jsonText: string) => boolean;
@@ -49,6 +50,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   syncConflicts,
   onToggleTheme,
   onSyncNow,
+  onOpenMasterData,
   onSimulateConflict,
   onResolveConflict,
   onRestoreJson,
@@ -226,6 +228,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Sinkronkan Sekarang</span>
               </button>
+              {onOpenMasterData && (
+                <button
+                  type="button"
+                  onClick={onOpenMasterData}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>Master Data Google Sheets</span>
+                </button>
+              )}
               <button type="button" onClick={onSimulateConflict} className="px-3.5 py-2 rounded-xl border border-slate-300/70 dark:border-slate-700 text-xs font-semibold">
                 Uji Kontrol Konflik
               </button>

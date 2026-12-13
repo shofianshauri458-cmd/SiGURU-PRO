@@ -148,6 +148,19 @@ export function computeGradeStats(records: GradeRecord[]): GradeSummaryStats {
   };
 }
 
+export function hasAnyGradeScore(
+  grade: Pick<GradeRecord, 'nh1' | 'nh2' | 'nh3' | 'nh4' | 'pts' | 'pas'>
+): boolean {
+  return (
+    grade.nh1 !== null ||
+    grade.nh2 !== null ||
+    grade.nh3 !== null ||
+    grade.nh4 !== null ||
+    grade.pts !== null ||
+    grade.pas !== null
+  );
+}
+
 export interface AttendanceStats {
   total: number;
   H: number;
@@ -169,6 +182,62 @@ export function computeAttendanceStats(records: AttendanceRecord[]): AttendanceS
   const presentEffective = counts.H + counts.T;
   const presentRate = total === 0 ? 0 : Math.round((presentEffective / total) * 1000) / 10;
   return { total, ...counts, presentRate };
+}
+
+export interface DashboardSummary {
+  activeStudents: Student[];
+  todayStats: AttendanceStats;
+  overallStats: AttendanceStats;
+  attendanceTrend: Array<{ date: string; rate: number; count: number }>;
+  gradeStats: GradeSummaryStats;
+  subjectAverages: Array<{ subject: string; avg: number; passRate: number }>;
+}
+
+export function computeDashboardSummary(params: {
+  students: Student[];
+  attendance: AttendanceRecord[];
+  grades: GradeRecord[];
+  today?: string;
+}): DashboardSummary {
+  const today = params.today ?? new Date().toISOString().slice(0, 10);
+  const activeStudents = params.students.filter((s) => s.status === 'Aktif');
+  const hasStudents = params.students.length > 0;
+  const studentIdSet = new Set(params.students.map((s) => s.id));
+
+  const validAttendance = hasStudents
+    ? params.attendance.filter((a) => studentIdSet.has(a.studentId))
+    : [];
+  const validGrades = hasStudents
+    ? params.grades.filter((g) => studentIdSet.has(g.studentId) && hasAnyGradeScore(g))
+    : [];
+
+  const todayAttendance = validAttendance.filter((a) => a.date === today);
+  const todayStats = computeAttendanceStats(todayAttendance);
+  const overallStats = computeAttendanceStats(validAttendance);
+  const gradeStats = computeGradeStats(validGrades);
+
+  const uniqueDates = Array.from(new Set(validAttendance.map((a) => a.date))).sort().slice(-5);
+  const attendanceTrend = uniqueDates.map((d) => {
+    const dayRecords = validAttendance.filter((a) => a.date === d);
+    const stats = computeAttendanceStats(dayRecords);
+    return { date: d.slice(5), rate: stats.presentRate, count: dayRecords.length };
+  });
+
+  const subjectsWithGrades = Array.from(new Set(validGrades.map((g) => g.subject)));
+  const subjectAverages = subjectsWithGrades.map((subj) => {
+    const sGrades = validGrades.filter((g) => g.subject === subj);
+    const sStats = computeGradeStats(sGrades);
+    return { subject: subj, avg: sStats.average, passRate: sStats.passRate };
+  });
+
+  return {
+    activeStudents,
+    todayStats,
+    overallStats,
+    attendanceTrend,
+    gradeStats,
+    subjectAverages,
+  };
 }
 
 export function buildAttendanceId(studentId: string, date: string): string {
