@@ -4,6 +4,7 @@ import type { AppDatabase, UserAccount } from '../types';
 import { DEFAULT_GURU_PERMISSIONS, findUserByIdentifier, generateSalt, hashPassword, verifyUserPassword } from '../utils/auth';
 import { generateInternalId } from '../utils/calculations';
 import { signInWithGoogleFirebase } from '../lib/firebase';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface AuthScreenProps {
   db: AppDatabase;
@@ -235,15 +236,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </span>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
-          className="glass-surface px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-2 hover:bg-white/90 dark:hover:bg-slate-800/80 transition-colors"
-        >
-          {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-blue-700" />}
-          <span>{isDark ? 'Mode Terang' : 'Mode Gelap'}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <PWAInstallButton compact />
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
+            className="glass-surface px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-2 hover:bg-white/90 dark:hover:bg-slate-800/80 transition-colors"
+          >
+            {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-blue-700" />}
+            <span>{isDark ? 'Mode Terang' : 'Mode Gelap'}</span>
+          </button>
+        </div>
       </div>
 
       <main className="max-w-5xl w-full mx-auto my-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">

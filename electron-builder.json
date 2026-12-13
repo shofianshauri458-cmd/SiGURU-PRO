@@ -3,13 +3,12 @@
   "productName": "GURU ADMIN PRO",
   "copyright": "Copyright © 2026 GURU ADMIN PRO",
   "directories": {
-    "output": "release",
-    "buildResources": "build"
+    "output": "release"
   },
   "files": [
     "dist/**/*",
     "electron/**/*",
-    "build/**/*",
+    "public/pwa-512x512.png",
     "package.json"
   ],
   "extraMetadata": {
@@ -26,7 +25,7 @@
         "arch": ["x64"]
       }
     ],
-    "icon": "build/icon.ico",
+    "icon": "public/pwa-512x512.png",
     "artifactName": "GURU-ADMIN-PRO-${version}-${arch}.${ext}"
   },
   "nsis": {
@@ -37,7 +36,7 @@
   },
   "mac": {
     "target": ["dmg", "zip"],
-    "icon": "build/icon.png",
+    "icon": "public/pwa-512x512.png",
     "category": "public.app-category.education"
   }
 }

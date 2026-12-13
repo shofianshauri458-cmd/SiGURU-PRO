@@ -34,12 +34,19 @@ interface GitHubRepo {
   updatedAt: string;
 }
 
+interface WorkflowArtifact {
+  id: number;
+  name: string;
+  sizeInBytes: number;
+}
+
 interface WorkflowRun {
   id: number;
   status: string;
   conclusion: string | null;
   htmlUrl: string;
   createdAt: string;
+  artifacts?: WorkflowArtifact[];
 }
 
 interface GitHubIntegrationCardProps {
@@ -183,6 +190,18 @@ export const GitHubIntegrationCard: React.FC<GitHubIntegrationCardProps> = ({
       void fetchWorkflows(selectedRepo);
     }
   }, [connected, selectedRepo, fetchWorkflows]);
+
+  useEffect(() => {
+    if (!connected || !selectedRepo) return;
+    const hasActiveRun = workflowRuns.some(
+      (r) => r.status === 'queued' || r.status === 'in_progress',
+    );
+    if (!hasActiveRun) return;
+    const timer = window.setInterval(() => {
+      void fetchWorkflows(selectedRepo);
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [connected, selectedRepo, workflowRuns, fetchWorkflows]);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -648,15 +667,25 @@ export const GitHubIntegrationCard: React.FC<GitHubIntegrationCardProps> = ({
                 GitHub Actions (Build .EXE / .APK / iOS)
               </span>
               {selectedRepo && (
-                <button
-                  type="button"
-                  disabled={!workflowAvailable || busyAction !== null}
-                  onClick={handleTriggerWorkflow}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-semibold flex items-center gap-1"
-                >
-                  <Play className="w-3 h-3" />
-                  <span>{busyAction === 'dispatch' ? 'Memicu...' : 'Jalankan Build'}</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void fetchWorkflows(selectedRepo)}
+                    className="p-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+                    aria-label="Muat ulang status workflow"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!workflowAvailable || busyAction !== null}
+                    onClick={handleTriggerWorkflow}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-semibold flex items-center gap-1"
+                  >
+                    <Play className="w-3 h-3" />
+                    <span>{busyAction === 'dispatch' ? 'Memicu...' : 'Jalankan Build'}</span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -669,30 +698,47 @@ export const GitHubIntegrationCard: React.FC<GitHubIntegrationCardProps> = ({
                 Workflow siap dijalankan. Klik <strong>Jalankan Build</strong> untuk membuat installer .EXE, .APK, dan iOS.
               </p>
             ) : (
-              <div className="space-y-1.5 max-h-32 overflow-y-auto">
+              <div className="space-y-2 max-h-40 overflow-y-auto">
                 {workflowRuns.map((run) => (
                   <div
                     key={run.id}
-                    className="px-3 py-2 rounded-lg bg-white/80 dark:bg-slate-950/50 flex items-center justify-between text-xs"
+                    className="px-3 py-2 rounded-lg bg-white/80 dark:bg-slate-950/50 space-y-1.5 text-xs"
                   >
-                    <div>
-                      <span className="font-semibold capitalize">
-                        {run.conclusion || run.status}
-                      </span>
-                      <span className="text-slate-500 ml-2 text-[11px]">
-                        {new Date(run.createdAt).toLocaleString('id-ID')}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold capitalize">
+                          {run.conclusion || run.status}
+                        </span>
+                        <span className="text-slate-500 ml-2 text-[11px]">
+                          {new Date(run.createdAt).toLocaleString('id-ID')}
+                        </span>
+                      </div>
+                      {isSafeGitHubUrl(run.htmlUrl) && (
+                        <a
+                          href={run.htmlUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-600 dark:text-blue-300 font-semibold flex items-center gap-1 shrink-0"
+                        >
+                          <span>Detail & Unduh</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
                     </div>
-                    {isSafeGitHubUrl(run.htmlUrl) && (
-                      <a
-                        href={run.htmlUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-blue-600 dark:text-blue-300 font-semibold flex items-center gap-1"
-                      >
-                        <span>Log</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
+                    {run.artifacts && run.artifacts.length > 0 && isSafeGitHubUrl(run.htmlUrl) && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {run.artifacts.map((art) => (
+                          <a
+                            key={art.id}
+                            href={run.htmlUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-mono text-[10px] font-semibold"
+                          >
+                            {art.name} ({Math.max(1, Math.round(art.sizeInBytes / (1024 * 1024)))} MB)
+                          </a>
+                        ))}
+                      </div>
                     )}
                   </div>
                 ))}

@@ -6,6 +6,7 @@ import {
   Copy,
   Database,
   Download,
+  ExternalLink,
   KeyRound,
   Laptop,
   Moon,
@@ -318,7 +319,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Pasang langsung sebagai aplikasi mandiri (PWA Offline) di perangkat Anda, atau bangun file installer native menggunakan konfigurasi Electron & Capacitor yang sudah tersedia.
               </p>
             </div>
-            <PWAInstallButton />
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <PWAInstallButton />
+              {typeof window !== 'undefined' && window.self !== window.top && (
+                <a
+                  href={window.location.origin}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 hover:bg-white dark:hover:bg-slate-800 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Buka Tab Penuh</span>
+                </a>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

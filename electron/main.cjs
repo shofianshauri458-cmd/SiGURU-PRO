@@ -4,7 +4,9 @@ const path = require('node:path');
 const { app, BrowserWindow, shell } = require('electron');
 
 const DIST_DIR = path.join(__dirname, '..', 'dist');
-const ICON_PATH = path.join(__dirname, '..', 'build', 'icon.ico');
+const ICON_PATH = fs.existsSync(path.join(__dirname, '..', 'build', 'icon.ico'))
+  ? path.join(__dirname, '..', 'build', 'icon.ico')
+  : path.join(__dirname, '..', 'public', 'pwa-512x512.png');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',

@@ -509,14 +509,34 @@ app.get('/api/github/workflows', async (req, res) => {
         created_at: string;
       }>;
     };
+    const rawRuns = data.workflow_runs || [];
+    const latestCompleted = rawRuns.find((r) => r.status === 'completed');
+    let latestArtifacts: Array<{ id: number; name: string; sizeInBytes: number }> = [];
+
+    if (latestCompleted) {
+      const artResp = await fetch(
+        `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${latestCompleted.id}/artifacts`,
+        { headers: githubHeaders(token) },
+      );
+      if (artResp.ok) {
+        const artData = (await artResp.json()) as {
+          artifacts?: Array<{ id: number; name: string; size_in_bytes: number; expired: boolean }>;
+        };
+        latestArtifacts = (artData.artifacts || [])
+          .filter((a) => !a.expired)
+          .map((a) => ({ id: a.id, name: a.name, sizeInBytes: a.size_in_bytes }));
+      }
+    }
+
     res.json({
       available: true,
-      runs: (data.workflow_runs || []).map((r) => ({
+      runs: rawRuns.map((r) => ({
         id: r.id,
         status: r.status,
         conclusion: r.conclusion,
         htmlUrl: r.html_url,
         createdAt: r.created_at,
+        artifacts: latestCompleted && r.id === latestCompleted.id ? latestArtifacts : [],
       })),
     });
   } catch {
