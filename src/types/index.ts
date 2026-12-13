@@ -4,6 +4,7 @@ export type SemesterType = 'Ganjil' | 'Genap';
 export type Gender = 'L' | 'P';
 export type StudentStatus = 'Aktif' | 'Pindah' | 'Lulus' | 'Nonaktif';
 export type AttendanceCode = 'H' | 'S' | 'I' | 'A' | 'T';
+export type AppThemeId = 'azure' | 'emerald' | 'indigo' | 'amber' | 'rose' | 'slate';
 
 export type NavSection =
   | 'dashboard'
@@ -26,6 +27,8 @@ export interface MasterSheetBinding {
   spreadsheetId: string;
   spreadsheetTitle: string;
   spreadsheetUrl: string;
+  syncMode?: 'oauth' | 'apps-script';
+  webAppUrl?: string;
   lastPushedAt?: string;
   lastPulledAt?: string;
   deviceLabel?: string;

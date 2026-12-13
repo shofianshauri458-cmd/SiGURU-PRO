@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Download, FileSpreadsheet, Upload } from 'lucide-react';
 import type { AppDatabase, AttendanceRecord, GradeRecord, SchoolClass, Student, Teacher } from '../types';
 import {
@@ -7,6 +7,7 @@ import {
   computeFinalScoreAndPredicate,
   generateInternalId,
   upsertAttendanceBatch,
+  validateScoreInput,
   validateStudentImportRows,
 } from '../utils/calculations';
 import { exportToCsv, exportToExcel, parseSpreadsheetFile } from '../utils/documents';
@@ -48,17 +49,24 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
     readyAttendance?: AttendanceRecord[];
   } | null>(null);
   const [commitMessage, setCommitMessage] = useState('');
+  const [parseError, setParseError] = useState('');
+
+  useEffect(() => {
+    if (exportClassId !== 'ALL' && !db.classes.some((c) => c.id === exportClassId)) {
+      setExportClassId('ALL');
+    }
+  }, [db.classes, exportClassId]);
 
   const templates: Record<DataCategory, Array<Record<string, string | number>>> = {
     students: [buildStudentTemplateRow(db.classes[0]?.name ?? 'X Merdeka 1')],
     teachers: [
-      { 'Nama Lengkap': 'Contoh Guru, S.Pd.', NIP: '199101012020011001', NUPTK: '', 'Jenis Kelamin': 'P', 'Mata Pelajaran': 'Matematika', Jabatan: 'Guru Mapel', 'Status Kepegawaian': 'PNS', Email: 'contoh@sekolah.sch.id', 'No HP': '0812345678' },
+      { 'Nama Lengkap': 'Contoh Guru, S.Pd.', NIP: '199101012020011001', NUPTK: '', 'Jenis Kelamin': 'P', 'Mata Pelajaran': db.school.subjects[0] ?? 'Matematika', Jabatan: 'Guru Mapel', 'Status Kepegawaian': 'PNS', Email: 'contoh@sekolah.sch.id', 'No HP': '0812345678' },
     ],
     classes: [
       { Tingkat: 'X', 'Nama Kelas': 'Kelas X. 1', Jurusan: 'Kurikulum Merdeka', 'Tahun Pelajaran': db.school.activeYear, Kapasitas: 36 },
     ],
     grades: [
-      { 'Nama Siswa': db.students[0]?.fullName ?? 'Adinda Putri Maharani', Kelas: db.classes[0]?.name ?? 'X Merdeka 1', 'Mata Pelajaran': 'Matematika', NH1: 85, NH2: 88, NH3: 84, NH4: 90, PTS: 86, PAS: 89 },
+      { 'Nama Siswa': db.students[0]?.fullName ?? 'Adinda Putri Maharani', Kelas: db.classes[0]?.name ?? 'X Merdeka 1', 'Mata Pelajaran': db.school.subjects[0] ?? 'Matematika', NH1: 85, NH2: 88, NH3: 84, NH4: 90, PTS: 86, PAS: 89 },
     ],
     attendance: [
       { 'Nama Siswa': db.students[0]?.fullName ?? 'Adinda Putri Maharani', Kelas: db.classes[0]?.name ?? 'X Merdeka 1', Tanggal: new Date().toISOString().slice(0, 10), Status: 'H', Keterangan: '' },
@@ -139,10 +147,20 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setCommitMessage('');
+    setParseError('');
     setFileName(file.name);
-    const parsed = await parseSpreadsheetFile(file);
+    let parsed: Array<Record<string, unknown>>;
+    try {
+      parsed = await parseSpreadsheetFile(file);
+    } catch (err) {
+      setParseError(err instanceof Error ? err.message : 'Gagal membaca file Excel/CSV. Pastikan format file valid.');
+      setRawRows([]);
+      setPreviewSummary(null);
+      return;
+    }
     setRawRows(parsed);
 
     if (category === 'students') {
@@ -247,13 +265,16 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
           errs.push({ rowNumber: idx + 2, name: sName || '(Kosong)', reason: 'Siswa tidak ditemukan atau Mapel kosong.' });
           return;
         }
-        const toNum = (v: unknown) => (v === '' || v === undefined ? null : Number(v));
-        const nh1 = toNum(r['NH1']);
-        const nh2 = toNum(r['NH2']);
-        const nh3 = toNum(r['NH3']);
-        const nh4 = toNum(r['NH4']);
-        const pts = toNum(r['PTS']);
-        const pas = toNum(r['PAS']);
+        const parseScore = (v: unknown) => {
+          const check = validateScoreInput(v);
+          return check.valid ? check.parsed : null;
+        };
+        const nh1 = parseScore(r['NH1']);
+        const nh2 = parseScore(r['NH2']);
+        const nh3 = parseScore(r['NH3']);
+        const nh4 = parseScore(r['NH4']);
+        const pts = parseScore(r['PTS']);
+        const pas = parseScore(r['PAS']);
         const calc = computeFinalScoreAndPredicate({ nh1, nh2, nh3, nh4, pts, pas }, db.school.gradingFormula);
         ready.push({
           id: `${st.id}_${subj}_${db.school.activeYear}_${db.school.activeSemester}`,
@@ -338,6 +359,12 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
           Unduh template resmi, pratinjau file import dengan validasi kolom & deteksi data ganda sebelum menyimpan.
         </p>
       </div>
+
+      {parseError && (
+        <div role="alert" className="rounded-xl bg-red-500/10 border border-red-500/30 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+          {parseError}
+        </div>
+      )}
 
       {/* Category Selector */}
       <div className="glass-surface rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

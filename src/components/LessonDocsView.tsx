@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Download, Eye, FileText, Plus, Printer, Search, Trash2, Upload, X } from 'lucide-react';
 import type { LessonDocCategory, LessonDocument, SchoolIdentity, SemesterType, Teacher, UserAccount } from '../types';
 import { generateInternalId } from '../utils/calculations';
@@ -51,7 +51,7 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
   // Add / Upload state
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<LessonDocCategory>('Modul Ajar');
-  const [subject, setSubject] = useState(school.subjects[0] ?? 'Matematika');
+  const [subject, setSubject] = useState(school.subjects[0] ?? '');
   const [semester, setSemester] = useState<SemesterType>(school.activeSemester);
   const [contentText, setContentText] = useState('');
   const [htmlPreview, setHtmlPreview] = useState('');
@@ -59,6 +59,14 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
   const [fileType, setFileType] = useState<LessonDocument['fileType']>('DOCX');
   const [fileSizeKb, setFileSizeKb] = useState(120);
   const [templateCategory, setTemplateCategory] = useState<LessonDocCategory>('Modul Ajar');
+
+  useEffect(() => {
+    if (school.subjects.length === 0) {
+      if (subject !== '') setSubject('');
+    } else if (!school.subjects.includes(subject)) {
+      setSubject(school.subjects[0]);
+    }
+  }, [school.subjects, subject]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -75,6 +83,7 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setFileName(file.name);
     setFileSizeKb(Math.max(1, Math.round(file.size / 1024)));
@@ -246,9 +255,13 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
             <div>
               <label htmlFor="doc-subj" className="block text-xs font-semibold mb-1">Mata Pelajaran</label>
               <select id="doc-subj" value={subject} onChange={(e) => setSubject(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm">
-                {school.subjects.map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
+                {school.subjects.length === 0 ? (
+                  <option value="">-- Belum ada mata pelajaran --</option>
+                ) : (
+                  school.subjects.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))
+                )}
               </select>
             </div>
             <div>

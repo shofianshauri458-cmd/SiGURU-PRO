@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSeedDatabase } from '../data/seed';
 import {
+  buildAppsScriptTabsPayload,
   buildMasterSheetValues,
   buildSafeSpreadsheetUrl,
   chunkString,
   extractSpreadsheetId,
+  generateMasterAppsScriptCode,
   isSafeSpreadsheetUrl,
+  isValidAppsScriptWebAppUrl,
   MASTER_TABS,
   parseMasterSnapshotRows,
   SNAPSHOT_CHUNK_SIZE,
@@ -73,4 +76,23 @@ test('parseMasterSnapshotRows rejects incomplete chunks', () => {
       ]),
     /tidak lengkap/i
   );
+});
+
+test('Apps Script Bridge URL validator, tab payload builder, and script generator work accurately', () => {
+  assert.equal(
+    isValidAppsScriptWebAppUrl('https://script.google.com/macros/s/AKfycbx1234567890abcdef/exec'),
+    true
+  );
+  assert.equal(isValidAppsScriptWebAppUrl('https://evil.com/macros/s/abc123/exec'), false);
+  assert.equal(isValidAppsScriptWebAppUrl('http://script.google.com/macros/s/AKfycbx1234567890abcdef/exec'), false);
+
+  const db = createSeedDatabase();
+  const tabs = buildAppsScriptTabsPayload(db, 'HP / Mobile');
+  assert.equal(tabs.length, Object.keys(MASTER_TABS).length);
+  assert.ok(tabs.some((t) => t.tabName === MASTER_TABS.SNAPSHOT && t.values.length >= 2));
+
+  const code = generateMasterAppsScriptCode();
+  assert.ok(code.includes('function doGet(e)'));
+  assert.ok(code.includes('function doPost(e)'));
+  assert.ok(code.includes(MASTER_TABS.SNAPSHOT));
 });

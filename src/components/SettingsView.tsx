@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -10,6 +10,7 @@ import {
   KeyRound,
   Laptop,
   Moon,
+  Palette,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -18,9 +19,10 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { AppDatabase, SyncConflict, UserAccount } from '../types';
+import type { AppDatabase, AppThemeId, SyncConflict, UserAccount } from '../types';
 import { generateSalt, hashPassword, verifyUserPassword } from '../utils/auth';
 import { NATIVE_BUILD_TARGETS } from '../utils/platform';
+import { APP_THEMES, getAppTheme } from '../utils/themes';
 import { GitHubIntegrationCard } from './GitHubIntegrationCard';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -28,9 +30,11 @@ interface SettingsViewProps {
   db: AppDatabase;
   currentUser: UserAccount;
   isDark: boolean;
+  appTheme: AppThemeId;
   isOnline: boolean;
   syncConflicts: SyncConflict[];
   onToggleTheme: () => void;
+  onChangeAppTheme: (theme: AppThemeId) => void;
   onSyncNow: () => void;
   onOpenMasterData?: () => void;
   onSimulateConflict: () => void;
@@ -38,6 +42,7 @@ interface SettingsViewProps {
   onRestoreJson: (jsonText: string) => boolean;
   onResetSeed: () => void;
   onUpdateSubjects: (subjects: string[]) => void;
+  onSyncSubjectsFromTeachers?: () => void;
   onChangeOwnPassword: (newHash: string, newSalt: string) => void;
   onUpdateProfileName: (fullName: string, phone: string) => void;
 }
@@ -46,9 +51,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   db,
   currentUser,
   isDark,
+  appTheme,
   isOnline,
   syncConflicts,
   onToggleTheme,
+  onChangeAppTheme,
   onSyncNow,
   onOpenMasterData,
   onSimulateConflict,
@@ -56,6 +63,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onRestoreJson,
   onResetSeed,
   onUpdateSubjects,
+  onSyncSubjectsFromTeachers,
   onChangeOwnPassword,
   onUpdateProfileName,
 }) => {
@@ -66,6 +74,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [passMsg, setPassMsg] = useState('');
   const [newSubject, setNewSubject] = useState('');
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
+
+  useEffect(() => {
+    setProfileName(currentUser.fullName);
+    setProfilePhone(currentUser.phone);
+  }, [currentUser.fullName, currentUser.phone]);
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,6 +118,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleRestoreUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     const text = await file.text();
     onRestoreJson(text);
@@ -114,12 +128,71 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-          Pengaturan Aplikasi, Backup & Sinkronisasi
+          Pengaturan Aplikasi, Tema & Sinkronisasi
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-300">
-          Kelola profil akun, tema Light/Dark, daftar mata pelajaran, backup/restore database, dan resolusi konflik sinkronisasi.
+          Pilih tema warna aplikasi, mode Terang/Gelap, profil akun, daftar mata pelajaran, backup/restore database, dan resolusi konflik sinkronisasi.
         </p>
       </div>
+
+      {/* Appearance & Theme Gallery */}
+      <section className="glossy-v4-panel rounded-2xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Palette className="w-5 h-5 theme-accent-text" />
+              <span>Tema Aplikasi & Mode Tampilan</span>
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+              Tema aktif: <span className="font-semibold text-slate-900 dark:text-white">{getAppTheme(appTheme).name}</span> · Mode {isDark ? 'Gelap (Dark)' : 'Terang (Light)'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="btn-theme-primary px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+          >
+            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            <span>{isDark ? 'Ganti ke Light Mode' : 'Ganti ke Dark Mode'}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5" role="radiogroup" aria-label="Pilih tema warna utama aplikasi">
+          {APP_THEMES.map((theme) => {
+            const active = appTheme === theme.id;
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => onChangeAppTheme(theme.id)}
+                className={`glossy-v4-well rounded-2xl p-4 text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                  active ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-white dark:ring-offset-slate-900' : 'hover:brightness-105'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className="w-10 h-10 rounded-xl shrink-0 border border-white/80 shadow-sm"
+                    style={{
+                      background: `linear-gradient(135deg, ${theme.previewFrom}, ${theme.previewTo})`,
+                    }}
+                  />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{theme.name}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{theme.tagline}</p>
+                  </div>
+                </div>
+                {active && (
+                  <span className="w-6 h-6 rounded-full theme-accent-soft border flex items-center justify-center shrink-0">
+                    <Check className="w-3.5 h-3.5" />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Conflict Alert Panel */}
       {syncConflicts.length > 0 && (
@@ -171,17 +244,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <label htmlFor="prof-phone" className="block text-xs font-semibold mb-1">Nomor HP</label>
               <input id="prof-phone" value={profilePhone} onChange={(e) => setProfilePhone(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm font-mono" />
             </div>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold">
+            <button type="submit" className="btn-theme-primary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
               Perbarui Profil
             </button>
           </form>
 
           <form onSubmit={handleChangePass} className="pt-4 border-t border-slate-200/70 dark:border-slate-700/60 space-y-3">
             <p className="text-xs font-semibold flex items-center gap-1.5">
-              <KeyRound className="w-4 h-4 text-blue-600" />
+              <KeyRound className="w-4 h-4 theme-accent-text" />
               <span>Ganti Kata Sandi</span>
             </p>
-            {passMsg && <p className="text-xs text-blue-700 dark:text-blue-300">{passMsg}</p>}
+            {passMsg && <p className="text-xs theme-accent-text">{passMsg}</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input type="password" aria-label="Password lama" value={oldPass} onChange={(e) => setOldPass(e.target.value)} placeholder="Password lama" className="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm" />
               <input type="password" aria-label="Password baru" value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="Password baru" className="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm" />
@@ -192,31 +265,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </form>
         </section>
 
-        {/* Theme, Sync & Backup */}
+        {/* Sync & Backup */}
         <section className="glass-surface rounded-2xl p-6 space-y-5">
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-            Tema, Database & Sinkronisasi Cloud
+            Database & Sinkronisasi Cloud
           </h2>
-
-          <div className="flex items-center justify-between p-3.5 rounded-xl bg-white/60 dark:bg-slate-900/50">
-            <div>
-              <p className="text-sm font-semibold">Tampilan Antarmuka</p>
-              <p className="text-xs text-slate-500">Mode saat ini: {isDark ? 'Dark Mode' : 'Light Mode'}</p>
-            </div>
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold flex items-center gap-2"
-            >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              <span>{isDark ? 'Ganti ke Light' : 'Ganti ke Dark'}</span>
-            </button>
-          </div>
 
           <div className="p-4 rounded-xl bg-white/60 dark:bg-slate-900/50 space-y-3">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold flex items-center gap-1.5">
-                <Cloud className="w-4 h-4 text-blue-600" />
+                <Cloud className="w-4 h-4 theme-accent-text" />
                 <span>Sinkronisasi Offline & Cloud Firebase</span>
               </span>
               <span className="font-mono text-slate-500">
@@ -224,7 +282,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </span>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={onSyncNow} className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold flex items-center gap-1.5">
+              <button type="button" onClick={onSyncNow} className="btn-theme-primary px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Sinkronkan Sekarang</span>
               </button>
@@ -272,9 +330,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* Subject Configuration */}
         {currentUser.role === 'admin' && (
           <section className="glass-surface rounded-2xl p-6 space-y-4">
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-              Pengaturan Mata Pelajaran
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                Pengaturan Mata Pelajaran
+              </h2>
+              {onSyncSubjectsFromTeachers && (
+                <button
+                  type="button"
+                  onClick={onSyncSubjectsFromTeachers}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 theme-accent-text" />
+                  <span>Sinkronkan dari Data Guru</span>
+                </button>
+              )}
+            </div>
             <div className="flex gap-2">
               <input
                 type="text"
@@ -292,26 +362,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onUpdateSubjects([...db.school.subjects, trimmed]);
                   setNewSubject('');
                 }}
-                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold flex items-center gap-1"
+                className="btn-theme-primary px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Tambah</span>
               </button>
             </div>
             <div className="divide-y divide-slate-200/60 dark:divide-slate-700/50 max-h-56 overflow-y-auto">
-              {db.school.subjects.map((subj) => (
-                <div key={subj} className="py-2 flex items-center justify-between text-sm">
-                  <span>{subj}</span>
-                  <button
-                    type="button"
-                    aria-label={`Hapus mata pelajaran ${subj}`}
-                    onClick={() => onUpdateSubjects(db.school.subjects.filter((s) => s !== subj))}
-                    className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-600"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
+              {db.school.subjects.length === 0 ? (
+                <p className="py-4 text-xs text-slate-500 dark:text-slate-400">
+                  Belum ada mata pelajaran. Tambahkan di sini atau tambahkan guru baru pada menu Data Guru.
+                </p>
+              ) : (
+                db.school.subjects.map((subj) => (
+                  <div key={subj} className="py-2 flex items-center justify-between text-sm">
+                    <span>{subj}</span>
+                    <button
+                      type="button"
+                      aria-label={`Hapus mata pelajaran ${subj}`}
+                      onClick={() => onUpdateSubjects(db.school.subjects.filter((s) => s !== subj))}
+                      className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-600"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </section>
         )}

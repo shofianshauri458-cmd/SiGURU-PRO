@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { RotateCcw, Save, Upload } from 'lucide-react';
 import type { SchoolIdentity, SemesterType } from '../types';
 import { DEFAULT_LOGO_PATH } from '../data/seed';
@@ -13,12 +13,17 @@ export const SchoolIdentityView: React.FC<SchoolIdentityViewProps> = ({ school, 
   const [form, setForm] = useState<SchoolIdentity>(school);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    setForm(school);
+  }, [school]);
+
   const handleChange = <K extends keyof SchoolIdentity>(key: K, value: SchoolIdentity[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (file.size > 1024 * 1024) {
       setError('Ukuran gambar logo maksimal 1 MB.');

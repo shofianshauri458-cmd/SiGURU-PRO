@@ -12,14 +12,16 @@ import {
   formatClassToastLabel,
   formatCombinedNisNisn,
   hasAnyGradeScore,
+  mergeMissingTeacherSubjects,
   parseCombinedNisNisn,
+  syncSubjectsWithTeachers,
   upsertAttendanceBatch,
   validateClassPayload,
   validateGradingFormula,
   validateStudentImportRows,
   validateStudentPayload,
 } from './calculations';
-import type { AttendanceRecord, GradeRecord, GradingFormula, SchoolClass, Student, WaliKelasAssignment } from '../types';
+import type { AttendanceRecord, GradeRecord, GradingFormula, SchoolClass, Student, Teacher, WaliKelasAssignment } from '../types';
 
 const baseFormula: GradingFormula = {
   dailyWeight: 40,
@@ -392,6 +394,65 @@ test('computeDashboardSummary clears all chart and recap stats immediately when 
   assert.equal(emptyGrades.gradeStats.count, 0);
   assert.equal(emptyGrades.gradeStats.average, 0);
   assert.deepEqual(emptyGrades.subjectAverages, []);
+});
+
+test('syncSubjectsWithTeachers clears stale initial subjects when all teachers are deleted and follows new teachers', () => {
+  const mkTeacher = (id: string, subject: string): Pick<Teacher, 'id' | 'subject'> => ({ id, subject });
+  const initialSubjects = ['Matematika', 'Bahasa Indonesia', 'Fisika', 'Kimia', 'Biologi'];
+  const initialTeachers = [
+    mkTeacher('G1', 'Matematika'),
+    mkTeacher('G2', 'Bahasa Indonesia'),
+    mkTeacher('G3', 'Fisika'),
+  ];
+
+  // 1. Delete all teachers -> subjects become completely empty (no stale initial subjects)
+  const afterClear = syncSubjectsWithTeachers({
+    currentSubjects: initialSubjects,
+    prevTeachers: initialTeachers,
+    nextTeachers: [],
+  });
+  assert.deepEqual(afterClear, []);
+
+  // 2. Add new teacher roster -> subjects reflect ONLY the new teachers
+  const newTeacher1 = [mkTeacher('G10', 'PJOK')];
+  const afterAdd1 = syncSubjectsWithTeachers({
+    currentSubjects: initialSubjects, // even if stale array was still present
+    prevTeachers: [],
+    nextTeachers: newTeacher1,
+  });
+  assert.deepEqual(afterAdd1, ['PJOK']);
+
+  // 3. Add a second teacher -> appended cleanly without duplicates
+  const newTeachers2 = [mkTeacher('G10', 'PJOK'), mkTeacher('G11', 'Seni Budaya'), mkTeacher('G12', 'pjok')];
+  const afterAdd2 = syncSubjectsWithTeachers({
+    currentSubjects: afterAdd1,
+    prevTeachers: newTeacher1,
+    nextTeachers: newTeachers2,
+  });
+  assert.deepEqual(afterAdd2, ['PJOK', 'Seni Budaya']);
+
+  // 4. Edit teacher's subject -> replaces orphaned subject with updated one
+  const editedTeachers = [mkTeacher('G10', 'PJOK'), mkTeacher('G11', 'Prakarya')];
+  const afterEdit = syncSubjectsWithTeachers({
+    currentSubjects: afterAdd2,
+    prevTeachers: newTeachers2,
+    nextTeachers: editedTeachers,
+  });
+  assert.deepEqual(afterEdit, ['PJOK', 'Prakarya']);
+
+  // 5. Delete single teacher -> removes their subject if no other teacher teaches it
+  const afterDeleteOne = syncSubjectsWithTeachers({
+    currentSubjects: afterEdit,
+    prevTeachers: editedTeachers,
+    nextTeachers: [mkTeacher('G10', 'PJOK')],
+  });
+  assert.deepEqual(afterDeleteOne, ['PJOK']);
+
+  // 6. Merge missing subjects preserves order and deduplicates case-insensitively
+  assert.deepEqual(
+    mergeMissingTeacherSubjects(['PJOK'], [mkTeacher('G1', 'pjok'), mkTeacher('G2', 'Bahasa Arab')]),
+    ['PJOK', 'Bahasa Arab']
+  );
 });
 
 

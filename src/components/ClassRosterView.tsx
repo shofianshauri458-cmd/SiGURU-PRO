@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRightLeft, Search, UserMinus, UserPlus } from 'lucide-react';
 import type { SchoolClass, Student } from '../types';
 import { formatCombinedNisNisn, generateInternalId } from '../utils/calculations';
@@ -19,6 +19,14 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
   const [selectedClassId, setSelectedClassId] = useState(classes[0]?.id ?? '');
   const [search, setSearch] = useState('');
   const [studentToAdd, setStudentToAdd] = useState('');
+
+  useEffect(() => {
+    if (classes.length === 0) {
+      if (selectedClassId !== '') setSelectedClassId('');
+    } else if (!classes.some((c) => c.id === selectedClassId)) {
+      setSelectedClassId(classes[0].id);
+    }
+  }, [classes, selectedClassId]);
 
   const selectedClass = classes.find((c) => c.id === selectedClassId);
 
@@ -100,9 +108,13 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
             onChange={(e) => setSelectedClassId(e.target.value)}
             className="w-full px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm"
           >
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>{c.name} ({c.major})</option>
-            ))}
+            {classes.length === 0 ? (
+              <option value="">-- Belum ada kelas --</option>
+            ) : (
+              classes.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}{c.major ? ` (${c.major})` : ''}</option>
+              ))
+            )}
           </select>
         </div>
         <div>

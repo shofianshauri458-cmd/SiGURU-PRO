@@ -66,10 +66,45 @@ export const GradesView: React.FC<GradesViewProps> = ({
   }, [school.subjects, currentUser]);
 
   const [selectedClassId, setSelectedClassId] = useState(allowedClasses[0]?.id ?? '');
-  const [selectedSubject, setSelectedSubject] = useState(allowedSubjects[0] ?? school.subjects[0] ?? 'Matematika');
+  const [selectedSubject, setSelectedSubject] = useState(allowedSubjects[0] ?? school.subjects[0] ?? '');
   const [selectedTeacherId, setSelectedTeacherId] = useState(
-    currentUser.teacherId || teachers.find((t) => t.subject === selectedSubject)?.id || teachers[0]?.id || ''
+    currentUser.teacherId || teachers.find((t) => t.subject === (allowedSubjects[0] ?? school.subjects[0] ?? ''))?.id || teachers[0]?.id || ''
   );
+
+  useEffect(() => {
+    if (allowedClasses.length === 0) {
+      if (selectedClassId !== '') setSelectedClassId('');
+    } else if (!allowedClasses.some((c) => c.id === selectedClassId)) {
+      setSelectedClassId(allowedClasses[0].id);
+    }
+  }, [allowedClasses, selectedClassId]);
+
+  useEffect(() => {
+    if (allowedSubjects.length === 0) {
+      if (selectedSubject !== '') setSelectedSubject('');
+    } else if (!allowedSubjects.includes(selectedSubject)) {
+      setSelectedSubject(allowedSubjects[0]);
+    }
+  }, [allowedSubjects, selectedSubject]);
+
+  useEffect(() => {
+    if (teachers.length === 0) {
+      if (selectedTeacherId !== '') setSelectedTeacherId('');
+      return;
+    }
+    const matchingSubjectTeacher = teachers.find(
+      (t) => t.subject.trim().toLowerCase() === selectedSubject.trim().toLowerCase()
+    );
+    if (matchingSubjectTeacher) {
+      if (selectedTeacherId !== matchingSubjectTeacher.id) {
+        setSelectedTeacherId(matchingSubjectTeacher.id);
+      }
+      return;
+    }
+    if (!teachers.some((t) => t.id === selectedTeacherId)) {
+      setSelectedTeacherId(teachers[0].id);
+    }
+  }, [teachers, selectedSubject, selectedTeacherId]);
 
   // Admin Formula Config panel
   const [showFormula, setShowFormula] = useState(false);
@@ -157,6 +192,10 @@ export const GradesView: React.FC<GradesViewProps> = ({
   };
 
   const handleSaveAll = () => {
+    if (!selectedClassId || !selectedSubject) {
+      setValidationError('Pilih kelas dan mata pelajaran terlebih dahulu sebelum menyimpan nilai.');
+      return;
+    }
     for (const st of classStudents) {
       const d = drafts[st.id];
       if (!d) continue;
@@ -352,17 +391,25 @@ export const GradesView: React.FC<GradesViewProps> = ({
         <div>
           <label htmlFor="g-subj" className="block text-xs font-semibold mb-1">Mata Pelajaran</label>
           <select id="g-subj" value={selectedSubject} onChange={(e) => setSelectedSubject(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm">
-            {allowedSubjects.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
+            {allowedSubjects.length === 0 ? (
+              <option value="">-- Belum ada mata pelajaran --</option>
+            ) : (
+              allowedSubjects.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))
+            )}
           </select>
         </div>
         <div>
           <label htmlFor="g-teacher" className="block text-xs font-semibold mb-1">Guru Mata Pelajaran</label>
           <select id="g-teacher" value={selectedTeacherId} onChange={(e) => setSelectedTeacherId(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm">
-            {teachers.map((t) => (
-              <option key={t.id} value={t.id}>{t.fullName}</option>
-            ))}
+            {teachers.length === 0 ? (
+              <option value="">-- Belum ada guru --</option>
+            ) : (
+              teachers.map((t) => (
+                <option key={t.id} value={t.id}>{t.fullName}</option>
+              ))
+            )}
           </select>
         </div>
       </div>

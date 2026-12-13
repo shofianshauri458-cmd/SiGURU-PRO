@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRightLeft, Edit2, History, Plus, Printer, Search, Trash2, Upload, X } from 'lucide-react';
 import type { Gender, SchoolClass, SchoolIdentity, Student, StudentStatus } from '../types';
 import {
@@ -56,6 +56,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [status, setStatus] = useState<StudentStatus>('Aktif');
   const [photoUrl, setPhotoUrl] = useState('');
   const [formError, setFormError] = useState('');
+
+  useEffect(() => {
+    if (classFilter !== 'ALL' && !classes.some((c) => c.id === classFilter)) {
+      setClassFilter('ALL');
+    }
+    if (classes.length === 0) {
+      if (classId !== '') setClassId('');
+    } else if (classId && !classes.some((c) => c.id === classId)) {
+      setClassId(classes[0].id);
+    }
+  }, [classes, classFilter, classId]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -478,6 +489,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
+                    e.target.value = '';
                     if (!f) return;
                     const r = new FileReader();
                     r.onload = () => setPhotoUrl(String(r.result));

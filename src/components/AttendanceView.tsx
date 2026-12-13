@@ -60,6 +60,14 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const [recapScope, setRecapScope] = useState<'daily' | 'monthly' | 'semester'>('monthly');
   const [recapMonth, setRecapMonth] = useState(() => new Date().toISOString().slice(0, 7));
 
+  useEffect(() => {
+    if (allowedClasses.length === 0) {
+      if (selectedClassId !== '') setSelectedClassId('');
+    } else if (!allowedClasses.some((c) => c.id === selectedClassId)) {
+      setSelectedClassId(allowedClasses[0].id);
+    }
+  }, [allowedClasses, selectedClassId]);
+
   const classStudents = useMemo(
     () => students.filter((s) => s.classId === selectedClassId && s.status === 'Aktif'),
     [students, selectedClassId]

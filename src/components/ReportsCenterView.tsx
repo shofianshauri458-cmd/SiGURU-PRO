@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { FileSpreadsheet, FileText, Printer } from 'lucide-react';
 import type { AppDatabase, UserAccount } from '../types';
 import { computeAttendanceStats, formatCombinedNisNisn } from '../utils/calculations';
@@ -44,9 +44,25 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({ db, curren
   const availableReports = REPORT_TYPES.filter((r) => !r.adminOnly || currentUser.role === 'admin');
   const [selectedReport, setSelectedReport] = useState<ReportCode>('A_GURU');
   const [selectedClassId, setSelectedClassId] = useState(db.classes[0]?.id ?? '');
-  const [selectedSubject, setSelectedSubject] = useState(db.school.subjects[0] ?? 'Matematika');
+  const [selectedSubject, setSelectedSubject] = useState(db.school.subjects[0] ?? '');
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+
+  useEffect(() => {
+    if (db.classes.length === 0) {
+      if (selectedClassId !== '') setSelectedClassId('');
+    } else if (!db.classes.some((c) => c.id === selectedClassId)) {
+      setSelectedClassId(db.classes[0].id);
+    }
+  }, [db.classes, selectedClassId]);
+
+  useEffect(() => {
+    if (db.school.subjects.length === 0) {
+      if (selectedSubject !== '') setSelectedSubject('');
+    } else if (!db.school.subjects.includes(selectedSubject)) {
+      setSelectedSubject(db.school.subjects[0]);
+    }
+  }, [db.school.subjects, selectedSubject]);
 
   const getClassName = (id: string) => db.classes.find((c) => c.id === id)?.name ?? '-';
   const getTeacherName = (id: string) => db.teachers.find((t) => t.id === id)?.fullName ?? '-';
@@ -140,8 +156,14 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({ db, curren
           headers: ['No', 'Nama Siswa', 'Nilai PTS', 'KKM', 'Status'],
           rows: classStudents.map((s, i) => {
             const g = recs.find((x) => x.studentId === s.id);
-            const pts = g?.pts ?? 0;
-            return [i + 1, s.fullName, g?.pts ?? '-', db.school.gradingFormula.kkm, pts >= db.school.gradingFormula.kkm ? 'Tuntas' : 'Belum'];
+            const hasPts = g?.pts !== null && g?.pts !== undefined;
+            return [
+              i + 1,
+              s.fullName,
+              g?.pts ?? '-',
+              db.school.gradingFormula.kkm,
+              hasPts ? ((g.pts as number) >= db.school.gradingFormula.kkm ? 'Tuntas' : 'Belum') : '-',
+            ];
           }),
         };
       }
@@ -153,8 +175,14 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({ db, curren
           headers: ['No', 'Nama Siswa', 'Nilai PAS/ASAS', 'KKM', 'Status'],
           rows: classStudents.map((s, i) => {
             const g = recs.find((x) => x.studentId === s.id);
-            const pas = g?.pas ?? 0;
-            return [i + 1, s.fullName, g?.pas ?? '-', db.school.gradingFormula.kkm, pas >= db.school.gradingFormula.kkm ? 'Tuntas' : 'Belum'];
+            const hasPas = g?.pas !== null && g?.pas !== undefined;
+            return [
+              i + 1,
+              s.fullName,
+              g?.pas ?? '-',
+              db.school.gradingFormula.kkm,
+              hasPas ? ((g.pas as number) >= db.school.gradingFormula.kkm ? 'Tuntas' : 'Belum') : '-',
+            ];
           }),
         };
       }
@@ -237,9 +265,13 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({ db, curren
             onChange={(e) => setSelectedClassId(e.target.value)}
             className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm"
           >
-            {db.classes.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
+            {db.classes.length === 0 ? (
+              <option value="">-- Belum ada kelas --</option>
+            ) : (
+              db.classes.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))
+            )}
           </select>
         </div>
         <div>
@@ -250,9 +282,13 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({ db, curren
             onChange={(e) => setSelectedSubject(e.target.value)}
             className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm"
           >
-            {db.school.subjects.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
+            {db.school.subjects.length === 0 ? (
+              <option value="">-- Belum ada mata pelajaran --</option>
+            ) : (
+              db.school.subjects.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))
+            )}
           </select>
         </div>
         {selectedReport === 'E_ABSEN_HARIAN' && (

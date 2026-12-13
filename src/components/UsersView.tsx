@@ -44,6 +44,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
   // Delete user modal
   const [deleteTarget, setDeleteTarget] = useState<UserAccount | null>(null);
+  const [actionError, setActionError] = useState('');
 
   const pendingUsers = users.filter((u) => u.status === 'pending');
 
@@ -164,10 +165,19 @@ export const UsersView: React.FC<UsersViewProps> = ({
         </button>
       </div>
 
+      {actionError && (
+        <div role="alert" className="rounded-xl bg-red-500/10 border border-red-500/30 px-4 py-3 text-xs font-medium text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError('')} aria-label="Tutup pesan error" className="p-1 rounded-lg hover:bg-red-500/10">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/70 w-fit">
         <button
           type="button"
-          onClick={() => setTab('list')}
+          onClick={() => { setTab('list'); setActionError(''); }}
           className={`px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap ${
             tab === 'list' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-sm' : 'text-slate-600 dark:text-slate-300'
           }`}
@@ -305,9 +315,10 @@ export const UsersView: React.FC<UsersViewProps> = ({
                               onClick={() => {
                                 const activeAdmins = users.filter((x) => x.role === 'admin' && x.status === 'active');
                                 if (u.role === 'admin' && u.status === 'active' && activeAdmins.length <= 1) {
-                                  alert('Tidak dapat menghapus Admin aktif terakhir.');
+                                  setActionError('Tidak dapat menghapus Admin aktif terakhir.');
                                   return;
                                 }
+                                setActionError('');
                                 setDeleteTarget(u);
                               }}
                               aria-label={`Hapus ${u.fullName}`}

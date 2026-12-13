@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, KeyRound, Lock, LogIn, Mail, Moon, ShieldCheck, Sun, UserPlus } from 'lucide-react';
-import type { AppDatabase, UserAccount } from '../types';
+import type { AppDatabase, AppThemeId, UserAccount } from '../types';
 import { DEFAULT_GURU_PERMISSIONS, findUserByIdentifier, generateSalt, hashPassword, verifyUserPassword } from '../utils/auth';
 import { generateInternalId } from '../utils/calculations';
+import { APP_THEMES } from '../utils/themes';
 import { signInWithGoogleFirebase } from '../lib/firebase';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface AuthScreenProps {
   db: AppDatabase;
   isDark: boolean;
+  appTheme: AppThemeId;
   onToggleTheme: () => void;
+  onChangeAppTheme: (theme: AppThemeId) => void;
   onLoginSuccess: (user: UserAccount, remember: boolean) => void;
   onRegisterUser: (user: UserAccount) => void;
   onResetPasswordRequest: (userId: string, newHash: string, newSalt: string) => void;
@@ -18,7 +21,9 @@ interface AuthScreenProps {
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   db,
   isDark,
+  appTheme,
   onToggleTheme,
+  onChangeAppTheme,
   onLoginSuccess,
   onRegisterUser,
   onResetPasswordRequest,
@@ -236,15 +241,32 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5 flex-wrap justify-end">
+          <div className="hidden sm:flex items-center gap-1.5 glass-surface px-2.5 py-1.5 rounded-xl" role="radiogroup" aria-label="Pilih tema warna">
+            {APP_THEMES.map((theme) => (
+              <button
+                key={theme.id}
+                type="button"
+                role="radio"
+                aria-checked={appTheme === theme.id}
+                aria-label={`Tema ${theme.name}`}
+                title={theme.name}
+                onClick={() => onChangeAppTheme(theme.id)}
+                className={`w-4 h-4 rounded-full transition-transform cursor-pointer border border-white/80 ${
+                  appTheme === theme.id ? 'scale-125 ring-2 ring-slate-800 dark:ring-white' : 'opacity-75 hover:opacity-100'
+                }`}
+                style={{ background: `linear-gradient(135deg, ${theme.previewFrom}, ${theme.previewTo})` }}
+              />
+            ))}
+          </div>
           <PWAInstallButton compact />
           <button
             type="button"
             onClick={onToggleTheme}
             aria-label={isDark ? 'Aktifkan Mode Terang' : 'Aktifkan Mode Gelap'}
-            className="glass-surface px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-2 hover:bg-white/90 dark:hover:bg-slate-800/80 transition-colors"
+            className="glass-surface px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-2 hover:bg-white/90 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
           >
-            {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-blue-700" />}
+            {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 theme-accent-text" />}
             <span>{isDark ? 'Mode Terang' : 'Mode Gelap'}</span>
           </button>
         </div>
@@ -301,7 +323,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => onLoginSuccess(demoAdmin, true)}
-                  className="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                  className="btn-theme-primary px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
                 >
                   <ShieldCheck className="w-4 h-4 shrink-0" />
                   <span>Demo Admin</span>
@@ -458,7 +480,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                  className="btn-theme-primary w-full py-2.5 px-4 rounded-xl disabled:opacity-60 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <LogIn className="w-4 h-4" />
                   <span>{busy ? 'Memverifikasi...' : 'Masuk Sekarang'}</span>

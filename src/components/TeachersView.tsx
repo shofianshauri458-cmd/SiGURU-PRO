@@ -11,9 +11,10 @@ interface TeachersViewProps {
   onAdd: (teacher: Teacher) => void;
   onUpdate: (teacher: Teacher) => void;
   onDelete: (id: string) => void;
+  onClearAll?: () => void;
 }
 
-const emptyTeacher = (): Omit<Teacher, 'id' | 'version' | 'updatedAt'> => ({
+const emptyTeacher = (defaultSubject = ''): Omit<Teacher, 'id' | 'version' | 'updatedAt'> => ({
   nip: '',
   nuptk: '',
   fullName: '',
@@ -25,7 +26,7 @@ const emptyTeacher = (): Omit<Teacher, 'id' | 'version' | 'updatedAt'> => ({
   email: '',
   lastEducation: 'S1 Pendidikan',
   employmentStatus: 'PNS',
-  subject: 'Matematika',
+  subject: defaultSubject,
   position: 'Guru Mata Pelajaran',
   photoUrl: '',
   username: '',
@@ -39,13 +40,30 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   onAdd,
   onUpdate,
   onDelete,
+  onClearAll,
 }) => {
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState(emptyTeacher());
+  const [form, setForm] = useState(() => emptyTeacher(school.subjects[0] ?? ''));
   const [error, setError] = useState('');
+
+  const subjectOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const raw of [...school.subjects, ...teachers.map((t) => t.subject)]) {
+      const clean = raw.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(clean);
+      }
+    }
+    return list;
+  }, [school.subjects, teachers]);
 
   const filtered = useMemo(
     () => filterTeachers(teachers, query, statusFilter),
@@ -54,7 +72,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
   const openCreate = () => {
     setEditingId(null);
-    setForm(emptyTeacher());
+    setForm(emptyTeacher(subjectOptions[0] ?? ''));
     setError('');
     setModalOpen(true);
   };
@@ -85,6 +103,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => setForm((p) => ({ ...p, photoUrl: String(reader.result) }));
@@ -98,17 +117,22 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       return;
     }
     const now = new Date().toISOString();
+    const normalizedPayload = {
+      ...form,
+      fullName: form.fullName.trim(),
+      subject: form.subject.trim(),
+    };
     if (editingId) {
       const prev = teachers.find((t) => t.id === editingId);
       onUpdate({
-        ...form,
+        ...normalizedPayload,
         id: editingId,
         version: (prev?.version ?? 1) + 1,
         updatedAt: now,
       });
     } else {
       onAdd({
-        ...form,
+        ...normalizedPayload,
         id: generateInternalId('GUR'),
         version: 1,
         updatedAt: now,
@@ -157,6 +181,16 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
             <Printer className="w-4 h-4" />
             <span>Cetak Data Guru</span>
           </button>
+          {canEdit && onClearAll && teachers.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmClearAll(true)}
+              className="px-3.5 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-2"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Kosongkan Guru</span>
+            </button>
+          )}
           {canEdit && (
             <button
               type="button"
@@ -349,11 +383,35 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
               <div>
                 <label htmlFor="t-subj" className="block text-xs font-semibold mb-1">Mata Pelajaran *</label>
-                <select id="t-subj" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm">
-                  {school.subjects.map((s) => (
-                    <option key={s} value={s}>{s}</option>
+                <input
+                  id="t-subj"
+                  type="text"
+                  list="teacher-subject-options"
+                  value={form.subject}
+                  onChange={(e) => setForm({ ...form, subject: e.target.value })}
+                  placeholder="Ketik atau pilih mata pelajaran..."
+                  className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm"
+                />
+                <datalist id="teacher-subject-options">
+                  {subjectOptions.map((s) => (
+                    <option key={s} value={s} />
                   ))}
-                </select>
+                </datalist>
+                {subjectOptions.length > 0 && (
+                  <select
+                    aria-label="Pilih cepat mata pelajaran"
+                    value={subjectOptions.includes(form.subject) ? form.subject : ''}
+                    onChange={(e) => {
+                      if (e.target.value) setForm({ ...form, subject: e.target.value });
+                    }}
+                    className="mt-1.5 w-full px-2.5 py-1.5 rounded-lg bg-slate-100/80 dark:bg-slate-800/80 border border-slate-300/60 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200"
+                  >
+                    <option value="">-- Pilih dari daftar mapel --</option>
+                    {subjectOptions.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                )}
               </div>
               <div>
                 <label htmlFor="t-pos" className="block text-xs font-semibold mb-1">Jabatan</label>
@@ -398,6 +456,34 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
               <button type="submit" className="px-5 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Simpan Data Guru</button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Confirm Clear All Teachers Modal */}
+      {confirmClearAll && onClearAll && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-surface max-w-md w-full rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Kosongkan Semua Data Guru?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Seluruh data guru ({teachers.length} guru) beserta daftar mata pelajaran lama akan dikosongkan agar Anda dapat mengisi daftar guru dan mata pelajaran terbaru dari awal.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmClearAll(false)} className="px-4 py-2 rounded-xl border text-sm">
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearAll(false);
+                  onClearAll();
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold"
+              >
+                Ya, Kosongkan Guru
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

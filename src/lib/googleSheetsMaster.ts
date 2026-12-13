@@ -63,20 +63,35 @@ export function detectDeviceLabel(): string {
   return 'Laptop / Desktop';
 }
 
+export function isValidAppsScriptWebAppUrl(url: string): boolean {
+  const trimmed = url.trim();
+  return /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[a-zA-Z0-9_-]{12,}\/exec(\?.*)?$/.test(
+    trimmed
+  );
+}
+
 export function loadStoredMasterBinding(): MasterSheetBinding | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = localStorage.getItem(MASTER_BINDING_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as MasterSheetBinding;
-    if (!parsed?.spreadsheetId || !extractSpreadsheetId(parsed.spreadsheetId)) {
+    const hasValidSheetId = Boolean(parsed?.spreadsheetId && extractSpreadsheetId(parsed.spreadsheetId));
+    const hasValidScript = Boolean(
+      parsed?.syncMode === 'apps-script' && parsed?.webAppUrl && isValidAppsScriptWebAppUrl(parsed.webAppUrl)
+    );
+    if (!hasValidSheetId && !hasValidScript) {
       return null;
     }
+    const safeUrl =
+      parsed.spreadsheetUrl && isSafeSpreadsheetUrl(parsed.spreadsheetUrl)
+        ? parsed.spreadsheetUrl
+        : hasValidSheetId
+        ? buildSafeSpreadsheetUrl(parsed.spreadsheetId)
+        : '';
     return {
       ...parsed,
-      spreadsheetUrl: isSafeSpreadsheetUrl(parsed.spreadsheetUrl)
-        ? parsed.spreadsheetUrl
-        : buildSafeSpreadsheetUrl(parsed.spreadsheetId),
+      spreadsheetUrl: safeUrl,
     };
   } catch {
     return null;
@@ -619,5 +634,202 @@ export async function pullMasterDatabaseFromSheet(
     ...parsed,
     spreadsheetTitle: metadata.properties?.title || MASTER_SPREADSHEET_NAME,
     spreadsheetUrl: buildSafeSpreadsheetUrl(spreadsheetId),
+  };
+}
+
+export interface AppsScriptTabPayload {
+  tabName: string;
+  values: (string | number | boolean)[][];
+}
+
+export function buildAppsScriptTabsPayload(
+  db: AppDatabase,
+  deviceLabel: string,
+  syncedAt = new Date().toISOString()
+): AppsScriptTabPayload[] {
+  const ranges = buildMasterSheetValues(db, deviceLabel, syncedAt);
+  return ranges.map((r) => {
+    const match = r.range.match(/^'([^']+)'!/);
+    const tabName = match?.[1] ?? MASTER_TABS.SNAPSHOT;
+    return { tabName, values: r.values };
+  });
+}
+
+export function generateMasterAppsScriptCode(): string {
+  return `// Tempel kode ini di Google Spreadsheet -> Ekstensi -> Apps Script
+// Lalu klik Terapkan (Deploy) -> Deployment baru -> Jenis: Aplikasi Web
+// Jalankan sebagai: Saya (Me) | Yang memiliki akses: Siapa saja (Anyone)
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet(e) {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : 'pull';
+    if (action === 'ping') {
+      return jsonOut({
+        ok: true,
+        spreadsheetId: ss.getId(),
+        spreadsheetTitle: ss.getName(),
+        spreadsheetUrl: ss.getUrl()
+      });
+    }
+    var sheet = ss.getSheetByName('${MASTER_TABS.SNAPSHOT}');
+    var rows = sheet ? sheet.getDataRange().getValues() : [];
+    return jsonOut({
+      ok: true,
+      spreadsheetId: ss.getId(),
+      spreadsheetTitle: ss.getName(),
+      spreadsheetUrl: ss.getUrl(),
+      rows: rows
+    });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err) });
+  }
+}
+
+function doPost(e) {
+  try {
+    var raw = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
+    var payload = JSON.parse(raw);
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var tabs = payload.tabs || [];
+    for (var i = 0; i < tabs.length; i++) {
+      var item = tabs[i];
+      var sheet = ss.getSheetByName(item.tabName) || ss.insertSheet(item.tabName);
+      sheet.clearContents();
+      var values = item.values || [];
+      if (values.length > 0) {
+        var maxCols = 1;
+        for (var r = 0; r < values.length; r++) {
+          if (values[r].length > maxCols) maxCols = values[r].length;
+        }
+        var normalized = [];
+        for (var r2 = 0; r2 < values.length; r2++) {
+          var row = values[r2].slice();
+          while (row.length < maxCols) row.push('');
+          normalized.push(row);
+        }
+        sheet.getRange(1, 1, normalized.length, maxCols).setValues(normalized);
+      }
+    }
+    return jsonOut({
+      ok: true,
+      spreadsheetId: ss.getId(),
+      spreadsheetTitle: ss.getName(),
+      spreadsheetUrl: ss.getUrl(),
+      syncedAt: payload.syncedAt || new Date().toISOString()
+    });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err) });
+  }
+}`;
+}
+
+interface AppsScriptBridgeResponse {
+  ok?: boolean;
+  error?: string;
+  spreadsheetId?: string;
+  spreadsheetTitle?: string;
+  spreadsheetUrl?: string;
+  syncedAt?: string;
+  rows?: unknown[][];
+}
+
+export async function testAppsScriptConnection(webAppUrl: string): Promise<MasterSheetBinding> {
+  const trimmed = webAppUrl.trim();
+  if (!isValidAppsScriptWebAppUrl(trimmed)) {
+    throw new Error('URL Google Apps Script tidak valid. Pastikan berawalan https://script.google.com/macros/s/... dan berakhiran /exec.');
+  }
+  const sep = trimmed.includes('?') ? '&' : '?';
+  const res = await fetch(`${trimmed}${sep}action=ping`, { method: 'GET' });
+  if (!res.ok) {
+    throw new Error(`Gagal menghubungi Bridge Apps Script (HTTP ${res.status}). Pastikan deployment Web App diset "Yang memiliki akses: Siapa saja".`);
+  }
+  const data = (await res.json()) as AppsScriptBridgeResponse;
+  if (!data.ok || !data.spreadsheetId) {
+    throw new Error(data.error || 'Respons Bridge Apps Script tidak valid.');
+  }
+  return {
+    spreadsheetId: data.spreadsheetId,
+    spreadsheetTitle: data.spreadsheetTitle || MASTER_SPREADSHEET_NAME,
+    spreadsheetUrl: buildSafeSpreadsheetUrl(data.spreadsheetId),
+    syncMode: 'apps-script',
+    webAppUrl: trimmed,
+  };
+}
+
+export async function pushMasterViaAppsScript(
+  webAppUrl: string,
+  db: AppDatabase,
+  deviceLabel = detectDeviceLabel()
+): Promise<{
+  syncedAt: string;
+  spreadsheetId: string;
+  spreadsheetTitle: string;
+  spreadsheetUrl: string;
+}> {
+  const trimmed = webAppUrl.trim();
+  if (!isValidAppsScriptWebAppUrl(trimmed)) {
+    throw new Error('URL Google Apps Script tidak valid.');
+  }
+  const syncedAt = new Date().toISOString();
+  const tabs = buildAppsScriptTabsPayload(db, deviceLabel, syncedAt);
+  const res = await fetch(trimmed, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      action: 'push',
+      syncedAt,
+      deviceLabel,
+      tabs,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Gagal mengirim ke Google Apps Script (HTTP ${res.status}).`);
+  }
+  const data = (await res.json()) as AppsScriptBridgeResponse;
+  if (!data.ok || !data.spreadsheetId) {
+    throw new Error(data.error || 'Bridge Apps Script gagal menyimpan data ke Spreadsheet.');
+  }
+  return {
+    syncedAt: data.syncedAt || syncedAt,
+    spreadsheetId: data.spreadsheetId,
+    spreadsheetTitle: data.spreadsheetTitle || MASTER_SPREADSHEET_NAME,
+    spreadsheetUrl: buildSafeSpreadsheetUrl(data.spreadsheetId),
+  };
+}
+
+export async function pullMasterViaAppsScript(webAppUrl: string): Promise<{
+  jsonText: string;
+  spreadsheetId: string;
+  spreadsheetTitle: string;
+  spreadsheetUrl: string;
+  syncedAt?: string;
+  deviceLabel?: string;
+}> {
+  const trimmed = webAppUrl.trim();
+  if (!isValidAppsScriptWebAppUrl(trimmed)) {
+    throw new Error('URL Google Apps Script tidak valid.');
+  }
+  const sep = trimmed.includes('?') ? '&' : '?';
+  const res = await fetch(`${trimmed}${sep}action=pull`, { method: 'GET' });
+  if (!res.ok) {
+    throw new Error(`Gagal mengambil data dari Google Apps Script (HTTP ${res.status}).`);
+  }
+  const data = (await res.json()) as AppsScriptBridgeResponse;
+  if (!data.ok) {
+    throw new Error(data.error || 'Bridge Apps Script gagal membaca MasterSnapshot.');
+  }
+  const parsed = parseMasterSnapshotRows(data.rows ?? []);
+  const spreadsheetId = data.spreadsheetId || '';
+  return {
+    ...parsed,
+    spreadsheetId,
+    spreadsheetTitle: data.spreadsheetTitle || MASTER_SPREADSHEET_NAME,
+    spreadsheetUrl: spreadsheetId ? buildSafeSpreadsheetUrl(spreadsheetId) : '',
   };
 }

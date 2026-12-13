@@ -1,5 +1,7 @@
 import React from 'react';
 import {
+  Activity,
+  ArrowUpRight,
   Bell,
   BookOpen,
   CalendarCheck,
@@ -10,18 +12,26 @@ import {
   FileText,
   GraduationCap,
   Layers,
+  Moon,
+  Palette,
   School,
   Settings,
   Shield,
+  Sun,
   UserCheck,
   Users,
 } from 'lucide-react';
-import type { AppDatabase, NavSection, UserAccount } from '../types';
+import type { AppDatabase, AppThemeId, NavSection, UserAccount } from '../types';
 import { computeDashboardSummary } from '../utils/calculations';
+import { APP_THEMES, getAppTheme } from '../utils/themes';
 
 interface DashboardViewProps {
   db: AppDatabase;
   currentUser: UserAccount;
+  appTheme: AppThemeId;
+  isDark: boolean;
+  onChangeAppTheme: (theme: AppThemeId) => void;
+  onToggleDark: () => void;
   onNavigate: (section: NavSection) => void;
   onMarkNotificationsRead: () => void;
 }
@@ -29,12 +39,17 @@ interface DashboardViewProps {
 export const DashboardView: React.FC<DashboardViewProps> = ({
   db,
   currentUser,
+  appTheme,
+  isDark,
+  onChangeAppTheme,
+  onToggleDark,
   onNavigate,
   onMarkNotificationsRead,
 }) => {
   const today = new Date().toISOString().slice(0, 10);
   const activeTeachers = db.teachers.filter((t) => t.isActive);
   const homeroomCount = db.classes.filter((c) => Boolean(c.homeroomTeacherId)).length;
+  const activeThemeMeta = getAppTheme(appTheme);
 
   const {
     activeStudents,
@@ -51,8 +66,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   });
 
   const unreadCount = db.notifications.filter((n) => !n.read).length;
-
   const isAdmin = currentUser.role === 'admin';
+
   const rawMenus: Array<{
     id: NavSection;
     label: string;
@@ -77,105 +92,194 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   ];
   const quickMenus = rawMenus.filter((m) => m.visible);
 
+  const maleCount = activeStudents.filter((s) => s.gender === 'L').length;
+  const femaleCount = activeStudents.filter((s) => s.gender === 'P').length;
+  const displayAttendanceRate =
+    todayStats.total > 0
+      ? `${todayStats.presentRate}%`
+      : overallStats.total > 0
+        ? `${overallStats.presentRate}% (Rekap Keseluruhan)`
+        : '0%';
+
   return (
     <div className="space-y-6">
-      {/* School Hero Summary */}
-      <section className="glass-surface rounded-3xl p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-        <div className="flex items-center gap-4">
-          <img
-            src={db.school.logoUrl}
-            alt={`Logo ${db.school.name}`}
-            referrerPolicy="no-referrer"
-            className="w-16 h-16 rounded-2xl object-cover bg-white p-1 border border-blue-200/70 dark:border-slate-700 shrink-0"
-          />
-          <div>
-            <p className="text-xs font-medium text-blue-700 dark:text-blue-300">
-              {db.school.name} · Tahun Pelajaran {db.school.activeYear} · Semester {db.school.activeSemester}
-            </p>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-              Selamat Datang, {currentUser.fullName}
-            </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-              Hak Akses: {currentUser.role === 'admin' ? 'Administrator Sekolah (Akses Penuh)' : 'Guru Mata Pelajaran / Wali Kelas'}
-            </p>
+      {/* Glossy v4 Hero Command Surface */}
+      <section className="glossy-v4-hero rounded-3xl p-6 sm:p-8 space-y-6">
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+          <div className="flex items-start sm:items-center gap-4 sm:gap-5">
+            {db.school.logoUrl && (
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl p-1.5 glossy-v4-well shrink-0 flex items-center justify-center">
+                <img
+                  src={db.school.logoUrl}
+                  alt={`Logo ${db.school.name}`}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full rounded-xl object-cover bg-white"
+                />
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="text-xs font-semibold theme-accent-text tracking-wide">
+                {db.school.name} · Tahun Pelajaran {db.school.activeYear} · Semester {db.school.activeSemester}
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1 tracking-tight">
+                Selamat Datang, {currentUser.fullName}
+              </h1>
+              <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+                {currentUser.role === 'admin'
+                  ? 'Administrator Sekolah · Akses Penuh Manajemen Akademik'
+                  : 'Guru Mata Pelajaran / Wali Kelas'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('attendance')}
+              className="btn-theme-primary px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              <CalendarCheck className="w-4 h-4" />
+              <span>Input Absensi Hari Ini</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('reports')}
+              className="glossy-v4-well px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-800 dark:text-slate-100 hover:brightness-105 transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              <FileText className="w-4 h-4 theme-accent-text" />
+              <span>Buka Pusat Laporan</span>
+            </button>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onNavigate('attendance')}
-            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors whitespace-nowrap"
-          >
-            Input Absensi Hari Ini
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('reports')}
-            className="px-4 py-2.5 rounded-xl bg-white/80 dark:bg-slate-800/80 hover:bg-white text-slate-800 dark:text-slate-100 border border-slate-300/70 dark:border-slate-700 text-sm font-semibold transition-colors whitespace-nowrap"
-          >
-            Buka Pusat Laporan
-          </button>
+
+        {/* Glossy v4 Live Theme Switcher Bar */}
+        <div className="relative z-10 pt-4 border-t border-slate-200/60 dark:border-white/10 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+              <Palette className="w-3.5 h-3.5 theme-accent-text" />
+              <span>Tema Tampilan:</span>
+              <span className="text-slate-900 dark:text-white">{activeThemeMeta.name}</span>
+            </span>
+            <div className="flex items-center gap-2" role="radiogroup" aria-label="Pilih tema warna aplikasi">
+              {APP_THEMES.map((theme) => {
+                const selected = appTheme === theme.id;
+                return (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    aria-label={`Tema ${theme.name}`}
+                    title={theme.name}
+                    onClick={() => onChangeAppTheme(theme.id)}
+                    className={`w-6 h-6 rounded-full transition-transform cursor-pointer border border-white/80 dark:border-slate-700 shadow-sm ${
+                      selected
+                        ? 'scale-110 ring-2 ring-offset-2 ring-slate-800 dark:ring-white dark:ring-offset-slate-900'
+                        : 'opacity-80 hover:opacity-100 hover:scale-105'
+                    }`}
+                    style={{
+                      background: `linear-gradient(135deg, ${theme.previewFrom}, ${theme.previewTo})`,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
+            <button
+              type="button"
+              onClick={onToggleDark}
+              className="glossy-v4-well px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 hover:brightness-105 transition-all cursor-pointer"
+            >
+              {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 theme-accent-text" />}
+              <span>{isDark ? 'Mode Terang' : 'Mode Gelap'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="font-semibold theme-accent-text hover:underline whitespace-nowrap cursor-pointer"
+            >
+              Atur Tampilan
+            </button>
+          </div>
         </div>
       </section>
 
-      {/* Primary KPI Strip */}
+      {/* Glossy v4 Primary KPI Bento Strip */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Ringkasan Data Sekolah">
-        <div className="glass-surface rounded-2xl p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Jumlah Guru Aktif</p>
-          <p className="font-mono text-3xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">
+        <div className="glossy-v4-panel rounded-2xl p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Guru Aktif</p>
+            <span className="w-9 h-9 rounded-xl theme-icon-badge flex items-center justify-center shrink-0">
+              <UserCheck className="w-4 h-4" />
+            </span>
+          </div>
+          <p className="font-mono text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tabular-nums tracking-tight">
             {activeTeachers.length}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 pt-2.5 border-t border-slate-200/60 dark:border-white/10 tabular-nums">
             Total terdaftar: {db.teachers.length} guru
           </p>
         </div>
 
-        <div className="glass-surface rounded-2xl p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Jumlah Siswa Aktif</p>
-          <p className="font-mono text-3xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">
+        <div className="glossy-v4-panel rounded-2xl p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Siswa Aktif</p>
+            <span className="w-9 h-9 rounded-xl theme-icon-badge flex items-center justify-center shrink-0">
+              <GraduationCap className="w-4 h-4" />
+            </span>
+          </div>
+          <p className="font-mono text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tabular-nums tracking-tight">
             {activeStudents.length}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            L: {activeStudents.filter((s) => s.gender === 'L').length} · P: {activeStudents.filter((s) => s.gender === 'P').length}
+          <p className="text-xs text-slate-500 dark:text-slate-400 pt-2.5 border-t border-slate-200/60 dark:border-white/10 tabular-nums">
+            L: {maleCount} · P: {femaleCount}
           </p>
         </div>
 
-        <div className="glass-surface rounded-2xl p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Jumlah Kelas</p>
-          <p className="font-mono text-3xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">
+        <div className="glossy-v4-panel rounded-2xl p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Jumlah Kelas</p>
+            <span className="w-9 h-9 rounded-xl theme-icon-badge flex items-center justify-center shrink-0">
+              <Layers className="w-4 h-4" />
+            </span>
+          </div>
+          <p className="font-mono text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tabular-nums tracking-tight">
             {db.classes.length}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 pt-2.5 border-t border-slate-200/60 dark:border-white/10">
             Tingkat X, XI & XII
           </p>
         </div>
 
-        <div className="glass-surface rounded-2xl p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Jumlah Wali Kelas</p>
-          <p className="font-mono text-3xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">
+        <div className="glossy-v4-panel rounded-2xl p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Wali Kelas</p>
+            <span className="w-9 h-9 rounded-xl theme-icon-badge flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4" />
+            </span>
+          </div>
+          <p className="font-mono text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tabular-nums tracking-tight">
             {homeroomCount}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 pt-2.5 border-t border-slate-200/60 dark:border-white/10 tabular-nums">
             Periode {db.school.activeYear}
           </p>
         </div>
       </section>
 
-      {/* Today Attendance Metrics */}
-      <section className="glass-surface rounded-2xl p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+      {/* Glossy v4 Today Attendance Metrics */}
+      <section className="glossy-v4-panel rounded-2xl p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-5">
           <div>
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
               Statistik Kehadiran Siswa Hari Ini ({today})
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Persentase kehadiran hari ini:{' '}
-              <span className="font-mono font-semibold text-blue-700 dark:text-blue-300 tabular-nums">
-                {todayStats.total > 0
-                  ? `${todayStats.presentRate}%`
-                  : overallStats.total > 0
-                    ? `${overallStats.presentRate}% (Rekap Keseluruhan)`
-                    : '0%'}
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Persentase kehadiran:{' '}
+              <span className="font-mono font-semibold theme-accent-text tabular-nums">
+                {displayAttendanceRate}
               </span>
             </p>
           </div>
@@ -185,73 +289,86 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          <div className="rounded-xl p-3.5 bg-emerald-500/10 border border-emerald-500/20">
-            <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">Hadir (H)</p>
-            <p className="font-mono text-2xl font-bold text-emerald-800 dark:text-emerald-200 mt-1 tabular-nums">
+          <div className="glossy-v4-well rounded-2xl p-4">
+            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">Hadir (H)</p>
+            <p className="font-mono text-2xl font-bold text-emerald-800 dark:text-emerald-200 mt-1.5 tabular-nums">
               {todayStats.H + todayStats.T}
             </p>
           </div>
-          <div className="rounded-xl p-3.5 bg-amber-500/10 border border-amber-500/20">
-            <p className="text-xs font-medium text-amber-700 dark:text-amber-300">Sakit (S)</p>
-            <p className="font-mono text-2xl font-bold text-amber-800 dark:text-amber-200 mt-1 tabular-nums">
+          <div className="glossy-v4-well rounded-2xl p-4">
+            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Sakit (S)</p>
+            <p className="font-mono text-2xl font-bold text-amber-800 dark:text-amber-200 mt-1.5 tabular-nums">
               {todayStats.S}
             </p>
           </div>
-          <div className="rounded-xl p-3.5 bg-sky-500/10 border border-sky-500/20">
-            <p className="text-xs font-medium text-sky-700 dark:text-sky-300">Izin (I)</p>
-            <p className="font-mono text-2xl font-bold text-sky-800 dark:text-sky-200 mt-1 tabular-nums">
+          <div className="glossy-v4-well rounded-2xl p-4">
+            <p className="text-xs font-semibold text-sky-700 dark:text-sky-300">Izin (I)</p>
+            <p className="font-mono text-2xl font-bold text-sky-800 dark:text-sky-200 mt-1.5 tabular-nums">
               {todayStats.I}
             </p>
           </div>
-          <div className="rounded-xl p-3.5 bg-red-500/10 border border-red-500/20">
-            <p className="text-xs font-medium text-red-700 dark:text-red-300">Alpa (A)</p>
-            <p className="font-mono text-2xl font-bold text-red-800 dark:text-red-200 mt-1 tabular-nums">
+          <div className="glossy-v4-well rounded-2xl p-4">
+            <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">Alpa (A)</p>
+            <p className="font-mono text-2xl font-bold text-rose-800 dark:text-rose-200 mt-1.5 tabular-nums">
               {todayStats.A}
             </p>
           </div>
-          <div className="rounded-xl p-3.5 bg-blue-500/10 border border-blue-500/20 col-span-2 sm:col-span-1">
-            <p className="text-xs font-medium text-blue-700 dark:text-blue-300">Persentase</p>
-            <p className="font-mono text-2xl font-bold text-blue-800 dark:text-blue-200 mt-1 tabular-nums">
+          <div className="glossy-v4-well rounded-2xl p-4 col-span-2 sm:col-span-1">
+            <p className="text-xs font-semibold theme-accent-text">Persentase</p>
+            <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white mt-1.5 tabular-nums">
               {todayStats.presentRate}%
             </p>
           </div>
         </div>
       </section>
 
-      {/* Charts Row */}
+      {/* Glossy v4 Charts Row */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="glass-surface rounded-2xl p-6">
-          <div className="flex items-center justify-between mb-4">
+        <div className="glossy-v4-panel rounded-2xl p-6 flex flex-col justify-between">
+          <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
               Grafik Kehadiran 5 Hari Terakhir
             </h2>
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap shrink-0">
               Rata-rata {overallStats.presentRate}%
             </span>
           </div>
-          <div className="h-48 flex items-end gap-4 pt-4">
+          <div className="h-52 flex items-end gap-4 pt-4">
             {attendanceTrend.length === 0 ? (
-              <p className="text-sm text-slate-500">Belum ada data absensi.</p>
+              <div className="w-full h-full flex flex-col items-center justify-center text-center gap-3 py-6">
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  Belum ada data absensi untuk ditampilkan pada grafik.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('attendance')}
+                  className="glossy-v4-well px-4 py-2 rounded-xl text-xs font-semibold theme-accent-text hover:brightness-105 cursor-pointer"
+                >
+                  Catat Absensi Sekarang
+                </button>
+              </div>
             ) : (
               attendanceTrend.map((item) => (
                 <div key={item.date} className="flex-1 flex flex-col items-center gap-2 h-full justify-end">
                   <span className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
                     {item.rate}%
                   </span>
-                  <div className="w-full max-w-[44px] bg-slate-200/70 dark:bg-slate-800 rounded-xl h-32 flex items-end overflow-hidden">
+                  <div className="w-full max-w-[48px] glossy-v4-well rounded-xl h-32 p-1 flex items-end overflow-hidden">
                     <div
-                      className="w-full bg-gradient-to-t from-blue-700 to-sky-400 rounded-xl transition-all"
-                      style={{ height: `${Math.max(8, item.rate)}%` }}
+                      className="w-full glossy-v4-bar-vertical rounded-lg transition-all duration-300"
+                      style={{ height: `${Math.max(10, item.rate)}%` }}
                     />
                   </div>
-                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400">{item.date}</span>
+                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                    {item.date}
+                  </span>
                 </div>
               ))
             )}
           </div>
         </div>
 
-        <div className="glass-surface rounded-2xl p-6">
+        <div className="glossy-v4-panel rounded-2xl p-6 flex flex-col justify-between">
           <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
               Perkembangan Nilai Mapel
@@ -260,21 +377,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Rata-rata {gradeStats.average} · Tuntas {gradeStats.passRate}%
             </span>
           </div>
-          <div className="space-y-4 pt-2">
+          <div className="space-y-4 pt-1 flex-1 flex flex-col justify-center">
             {subjectAverages.length === 0 ? (
-              <p className="text-sm text-slate-500">Belum ada nilai yang diinput.</p>
+              <div className="w-full flex flex-col items-center justify-center text-center gap-3 py-8">
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  Belum ada nilai yang diinput untuk mata pelajaran apa pun.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('grades')}
+                  className="glossy-v4-well px-4 py-2 rounded-xl text-xs font-semibold theme-accent-text hover:brightness-105 cursor-pointer"
+                >
+                  Input Penilaian Siswa
+                </button>
+              </div>
             ) : (
               subjectAverages.map((item) => (
                 <div key={item.subject} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">{item.subject}</span>
-                    <span className="font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-                      Rata-rata {item.avg} · Ketuntasan {item.passRate}%
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                      {item.subject}
+                    </span>
+                    <span className="font-mono text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
+                      Rata-rata {item.avg} · Tuntas {item.passRate}%
                     </span>
                   </div>
-                  <div className="w-full h-3 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
+                  <div className="w-full h-3.5 rounded-full glossy-v4-well p-0.5 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-blue-600 to-cyan-400"
+                      className="h-full rounded-full glossy-v4-bar transition-all duration-300"
                       style={{ width: `${Math.min(100, item.avg)}%` }}
                     />
                   </div>
@@ -285,84 +415,115 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* Quick Access Menu */}
-      <section className="space-y-3">
-        <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-          Akses Cepat Menu Aplikasi
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+      {/* Glossy v4 Quick Access Menu */}
+      <section className="space-y-3.5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+            Akses Cepat Menu Aplikasi
+          </h2>
+          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            {quickMenus.length} modul tersedia
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3.5">
           {quickMenus.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className="glass-surface rounded-2xl p-4 text-left hover:scale-[1.01] hover:border-blue-400/60 transition-all group"
+              className="glossy-v4-tile rounded-2xl p-4 text-left group cursor-pointer flex flex-col justify-between gap-3"
             >
-              <div className="w-10 h-10 rounded-xl bg-blue-600/10 text-blue-700 dark:text-blue-300 flex items-center justify-center mb-3 group-hover:bg-blue-600 group-hover:text-white transition-colors">
-                {item.icon}
+              <div className="flex items-start justify-between gap-2">
+                <div className="w-10 h-10 rounded-xl theme-icon-badge flex items-center justify-center shrink-0">
+                  {item.icon}
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-slate-400 opacity-0 group-hover:opacity-100 theme-accent-text transition-opacity" />
               </div>
-              <p className="font-semibold text-sm text-slate-900 dark:text-white">{item.label}</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{item.desc}</p>
+              <div>
+                <p className="font-semibold text-sm text-slate-900 dark:text-white">{item.label}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">{item.desc}</p>
+              </div>
             </button>
           ))}
         </div>
       </section>
 
-      {/* Recent Activity & System Notifications */}
+      {/* Glossy v4 Activity & Notifications Split */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="glass-surface rounded-2xl p-6">
-          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white mb-4">
-            Aktivitas Terbaru
-          </h2>
-          <div className="divide-y divide-slate-200/70 dark:divide-slate-700/60">
-            {db.activityLogs.slice(0, 6).map((log) => (
-              <div key={log.id} className="py-3 flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{log.action}</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {log.actorName} · {log.module}
-                  </p>
-                </div>
-                <span className="text-xs font-mono text-slate-400 shrink-0 tabular-nums">
-                  {new Date(log.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
-                </span>
-              </div>
-            ))}
+        <div className="glossy-v4-panel rounded-2xl p-6">
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Activity className="w-5 h-5 theme-accent-text" />
+              <span>Aktivitas Terbaru</span>
+            </h2>
+            <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+              {Math.min(6, db.activityLogs.length)} catatan terakhir
+            </span>
           </div>
+          {db.activityLogs.length === 0 ? (
+            <p className="text-sm text-slate-500 dark:text-slate-400 py-4">
+              Belum ada aktivitas yang tercatat.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-200/70 dark:divide-white/10">
+              {db.activityLogs.slice(0, 6).map((log) => (
+                <div key={log.id} className="py-3 flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{log.action}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {log.actorName} · {log.module}
+                    </p>
+                  </div>
+                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                    {new Date(log.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        <div className="glass-surface rounded-2xl p-6">
-          <div className="flex items-center justify-between mb-4">
+        <div className="glossy-v4-panel rounded-2xl p-6">
+          <div className="flex items-center justify-between gap-2 mb-4">
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Bell className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+              <Bell className="w-5 h-5 theme-accent-text" />
               <span>Notifikasi Sistem ({unreadCount})</span>
             </h2>
             {unreadCount > 0 && (
               <button
                 type="button"
                 onClick={onMarkNotificationsRead}
-                className="text-xs font-semibold text-blue-700 dark:text-blue-300 hover:underline flex items-center gap-1"
+                className="text-xs font-semibold theme-accent-text hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Tandai Semua Dibaca</span>
               </button>
             )}
           </div>
-          <div className="space-y-3">
-            {db.notifications.map((notif) => (
-              <div
-                key={notif.id}
-                className={`rounded-xl p-3.5 border ${
-                  notif.read
-                    ? 'bg-slate-500/5 border-slate-300/40 dark:border-slate-700/50 opacity-75'
-                    : 'bg-blue-500/10 border-blue-500/30'
-                }`}
-              >
-                <p className="text-sm font-semibold text-slate-900 dark:text-white">{notif.title}</p>
-                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{notif.message}</p>
-              </div>
-            ))}
-          </div>
+          {db.notifications.length === 0 ? (
+            <p className="text-sm text-slate-500 dark:text-slate-400 py-4">
+              Tidak ada notifikasi baru saat ini.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-200/70 dark:divide-white/10">
+              {db.notifications.slice(0, 6).map((notif) => (
+                <div
+                  key={notif.id}
+                  className={`py-3.5 transition-opacity ${notif.read ? 'opacity-65' : ''}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white">{notif.title}</p>
+                    {!notif.read && (
+                      <span className="text-[11px] font-semibold theme-accent-text shrink-0">
+                        Baru
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{notif.message}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </div>

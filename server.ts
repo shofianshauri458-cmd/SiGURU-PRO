@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import cookieParser from 'cookie-parser';
@@ -593,9 +594,15 @@ app.post('/api/github/workflows/dispatch', async (req, res) => {
 
 async function startServer() {
   const port = Number(process.env['PORT'] || 3000);
+  const httpServer = http.createServer(app);
   if (process.env['NODE_ENV'] !== 'production') {
+    const disableHmr = process.env['DISABLE_HMR'] === 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: disableHmr ? false : { server: httpServer },
+        watch: disableHmr ? null : {},
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -606,7 +613,7 @@ async function startServer() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
-  app.listen(port, '0.0.0.0', () => {
+  httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
   });
 }

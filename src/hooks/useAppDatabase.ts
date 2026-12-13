@@ -3,17 +3,20 @@ import { createSeedDatabase } from '../data/seed';
 import type {
   ActivityLog,
   AppDatabase,
+  AppThemeId,
   SyncConflict,
   UserAccount,
   UserRole,
 } from '../types';
 import { reconcileAdminAccounts, resolveInitialSessionUserId } from '../utils/auth';
-import { generateInternalId } from '../utils/calculations';
+import { generateInternalId, mergeMissingTeacherSubjects } from '../utils/calculations';
+import { resolveAppThemeId } from '../utils/themes';
 import { signOutFirebase, subscribeFirebaseAuth, syncSchoolSnapshotToFirestore } from '../lib/firebase';
 
 const DB_STORAGE_KEY = 'guru_admin_pro_db_v1';
 const SESSION_STORAGE_KEY = 'guru_admin_pro_session_v1';
 const THEME_STORAGE_KEY = 'guru_admin_pro_theme_v1';
+const APP_THEME_STORAGE_KEY = 'guru_admin_pro_app_theme_v1';
 
 interface StoredSession {
   userId: string;
@@ -35,7 +38,19 @@ function loadInitialDb(): AppDatabase {
     }
     const seed = createSeedDatabase();
     const reconciledUsers = reconcileAdminAccounts(parsed.users, seed.users);
-    return { ...parsed, users: reconciledUsers };
+    const teachersList = Array.isArray(parsed.teachers) ? parsed.teachers : [];
+    const currentSubjects = Array.isArray(parsed.school.subjects) ? parsed.school.subjects : [];
+    const isStaleSeedSubjects =
+      teachersList.length === 0 &&
+      JSON.stringify(currentSubjects) === JSON.stringify(seed.school.subjects);
+    const syncedSubjects = isStaleSeedSubjects
+      ? []
+      : mergeMissingTeacherSubjects(currentSubjects, teachersList);
+    return {
+      ...parsed,
+      school: { ...parsed.school, subjects: syncedSubjects },
+      users: reconciledUsers,
+    };
   } catch {
     return createSeedDatabase();
   }
@@ -63,6 +78,11 @@ export function useAppDatabase() {
   const [isDark, setIsDark] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
+  });
+
+  const [appTheme, setAppTheme] = useState<AppThemeId>(() => {
+    if (typeof window === 'undefined') return 'azure';
+    return resolveAppThemeId(localStorage.getItem(APP_THEME_STORAGE_KEY));
   });
 
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -105,6 +125,12 @@ export function useAppDatabase() {
       localStorage.setItem(THEME_STORAGE_KEY, 'light');
     }
   }, [isDark]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute('data-theme', appTheme);
+    localStorage.setItem(APP_THEME_STORAGE_KEY, appTheme);
+  }, [appTheme]);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -241,7 +267,21 @@ export function useAppDatabase() {
       }));
       notify(result.message, result.synced ? 'success' : 'info');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal sinkronisasi ke cloud.', 'error');
+      const raw = err instanceof Error ? err.message : 'Gagal sinkronisasi ke cloud.';
+      let friendly = raw;
+      if (raw.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(raw) as { error?: string };
+          if (parsed.error) {
+            friendly = parsed.error.includes('permission') || parsed.error.includes('PERMISSION_DENIED')
+              ? 'Sinkronisasi Firestore ditolak izin akun. Pastikan login dengan Google terverifikasi atau gunakan Master Data Google Sheets.'
+              : parsed.error;
+          }
+        } catch {
+          // keep raw fallback
+        }
+      }
+      notify(friendly, 'error');
     }
   }, [currentUser, db, isOnline, notify]);
 
@@ -308,7 +348,34 @@ export function useAppDatabase() {
         const seed = createSeedDatabase();
         const rawUsers = Array.isArray(parsed.users) ? parsed.users : [];
         const reconciledUsers = reconcileAdminAccounts(rawUsers, seed.users);
-        const nextDb = { ...parsed, users: reconciledUsers };
+        const teachersList = Array.isArray(parsed.teachers) ? parsed.teachers : [];
+        const currentSubjects = Array.isArray(parsed.school.subjects) ? parsed.school.subjects : [];
+        const isStaleSeedSubjects =
+          teachersList.length === 0 &&
+          JSON.stringify(currentSubjects) === JSON.stringify(seed.school.subjects);
+        const syncedSubjects = isStaleSeedSubjects
+          ? []
+          : mergeMissingTeacherSubjects(currentSubjects, teachersList);
+        const nextDb: AppDatabase = {
+          ...seed,
+          ...parsed,
+          school: {
+            ...seed.school,
+            ...parsed.school,
+            gradingFormula: parsed.school.gradingFormula ?? seed.school.gradingFormula,
+            subjects: syncedSubjects,
+          },
+          users: reconciledUsers,
+          teachers: teachersList,
+          classes: Array.isArray(parsed.classes) ? parsed.classes : [],
+          waliKelasHistory: Array.isArray(parsed.waliKelasHistory) ? parsed.waliKelasHistory : [],
+          students: Array.isArray(parsed.students) ? parsed.students : [],
+          attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
+          grades: Array.isArray(parsed.grades) ? parsed.grades : [],
+          lessonDocuments: Array.isArray(parsed.lessonDocuments) ? parsed.lessonDocuments : [],
+          activityLogs: Array.isArray(parsed.activityLogs) ? parsed.activityLogs : [],
+          notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+        };
         setDb(nextDb);
 
         if (currentUserId && !reconciledUsers.some((u) => u.id === currentUserId && u.status === 'active')) {
@@ -345,6 +412,8 @@ export function useAppDatabase() {
     logoutUser,
     isDark,
     setIsDark,
+    appTheme,
+    setAppTheme,
     isOnline,
     syncConflicts,
     simulateConflict,

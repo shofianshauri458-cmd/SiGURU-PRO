@@ -7,6 +7,7 @@ import type {
   SemesterType,
   Student,
   Teacher,
+  UserAccount,
   WaliKelasAssignment,
 } from '../types';
 
@@ -569,5 +570,103 @@ export function formatClassToastLabel(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return 'Kelas';
   return /^kelas\s+/i.test(trimmed) ? trimmed : `Kelas ${trimmed}`;
+}
+
+export function extractUniqueTeacherSubjects(teachers: Pick<Teacher, 'subject'>[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const t of teachers) {
+    const clean = t.subject.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(clean);
+    }
+  }
+  return result;
+}
+
+export function syncSubjectsWithTeachers(params: {
+  currentSubjects: string[];
+  prevTeachers: Pick<Teacher, 'subject'>[];
+  nextTeachers: Pick<Teacher, 'subject'>[];
+}): string[] {
+  const { currentSubjects, prevTeachers, nextTeachers } = params;
+
+  // When all teachers are removed, clear stale subjects so new teacher data starts clean.
+  if (nextTeachers.length === 0) {
+    return [];
+  }
+
+  const nextTeacherSubjects = extractUniqueTeacherSubjects(nextTeachers);
+
+  // Starting fresh after an empty teacher roster should reflect only the new teachers' subjects.
+  if (prevTeachers.length === 0) {
+    return nextTeacherSubjects;
+  }
+
+  const nextTeacherKeys = new Set(nextTeacherSubjects.map((s) => s.toLowerCase()));
+  const prevTeacherKeys = new Set(extractUniqueTeacherSubjects(prevTeachers).map((s) => s.toLowerCase()));
+
+  const kept: string[] = [];
+  const keptKeys = new Set<string>();
+
+  for (const subj of currentSubjects) {
+    const clean = subj.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (keptKeys.has(key)) continue;
+
+    const stillTaught = nextTeacherKeys.has(key);
+    const removedTeacherSubject = prevTeacherKeys.has(key) && !stillTaught;
+    if (!removedTeacherSubject) {
+      keptKeys.add(key);
+      kept.push(clean);
+    }
+  }
+
+  for (const subj of nextTeacherSubjects) {
+    const key = subj.toLowerCase();
+    if (!keptKeys.has(key)) {
+      keptKeys.add(key);
+      kept.push(subj);
+    }
+  }
+
+  return kept;
+}
+
+export function mergeMissingTeacherSubjects(
+  currentSubjects: string[],
+  teachers: Pick<Teacher, 'subject'>[]
+): string[] {
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of [...currentSubjects, ...extractUniqueTeacherSubjects(teachers)]) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(clean);
+    }
+  }
+  return merged;
+}
+
+export function pruneUserAllowedSubjects(users: UserAccount[], validSubjects: string[]): UserAccount[] {
+  const validKeys = new Set(validSubjects.map((s) => s.trim().toLowerCase()));
+  return users.map((u) => {
+    const filtered = u.permissions.allowedSubjects.filter((s) => validKeys.has(s.trim().toLowerCase()));
+    if (filtered.length === u.permissions.allowedSubjects.length) return u;
+    return {
+      ...u,
+      permissions: {
+        ...u.permissions,
+        allowedSubjects: filtered,
+      },
+    };
+  });
 }
 

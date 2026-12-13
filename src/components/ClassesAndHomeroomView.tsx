@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Edit2, Plus, Search, Trash2, UserCheck } from 'lucide-react';
 import type { SchoolClass, SchoolIdentity, SemesterType, Student, Teacher, WaliKelasAssignment } from '../types';
 import { formatClassToastLabel, generateInternalId, validateClassPayload } from '../utils/calculations';
@@ -50,10 +50,33 @@ export const ClassesAndHomeroomView: React.FC<ClassesViewProps> = ({
   const [formError, setFormError] = useState('');
 
   // Homeroom assignment form
+  const activeTeachers = useMemo(() => teachers.filter((t) => t.isActive), [teachers]);
   const [selectedClassId, setSelectedClassId] = useState(classes[0]?.id ?? '');
-  const [selectedTeacherId, setSelectedTeacherId] = useState(teachers[0]?.id ?? '');
+  const [selectedTeacherId, setSelectedTeacherId] = useState(activeTeachers[0]?.id ?? '');
   const [assignYear, setAssignYear] = useState(school.activeYear);
   const [assignSemester, setAssignSemester] = useState<SemesterType>(school.activeSemester);
+
+  useEffect(() => {
+    if (classes.length === 0) {
+      if (selectedClassId !== '') setSelectedClassId('');
+    } else if (!classes.some((c) => c.id === selectedClassId)) {
+      setSelectedClassId(classes[0].id);
+    }
+  }, [classes, selectedClassId]);
+
+  useEffect(() => {
+    if (activeTeachers.length === 0) {
+      if (selectedTeacherId !== '') setSelectedTeacherId('');
+    } else if (!activeTeachers.some((t) => t.id === selectedTeacherId)) {
+      setSelectedTeacherId(activeTeachers[0].id);
+    }
+  }, [activeTeachers, selectedTeacherId]);
+
+  useEffect(() => {
+    if (homeroomTeacherId && !activeTeachers.some((t) => t.id === homeroomTeacherId)) {
+      setHomeroomTeacherId('');
+    }
+  }, [activeTeachers, homeroomTeacherId]);
 
   const filteredClasses = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -166,17 +189,25 @@ export const ClassesAndHomeroomView: React.FC<ClassesViewProps> = ({
               <div>
                 <label htmlFor="wk-class" className="block text-xs font-semibold mb-1">Pilih Kelas</label>
                 <select id="wk-class" value={selectedClassId} onChange={(e) => setSelectedClassId(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm">
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
+                  {classes.length === 0 ? (
+                    <option value="">-- Belum ada kelas --</option>
+                  ) : (
+                    classes.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))
+                  )}
                 </select>
               </div>
               <div>
                 <label htmlFor="wk-teacher" className="block text-xs font-semibold mb-1">Pilih Guru</label>
                 <select id="wk-teacher" value={selectedTeacherId} onChange={(e) => setSelectedTeacherId(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm">
-                  {teachers.filter((t) => t.isActive).map((t) => (
-                    <option key={t.id} value={t.id}>{t.fullName}</option>
-                  ))}
+                  {activeTeachers.length === 0 ? (
+                    <option value="">-- Belum ada guru aktif --</option>
+                  ) : (
+                    activeTeachers.map((t) => (
+                      <option key={t.id} value={t.id}>{t.fullName}</option>
+                    ))
+                  )}
                 </select>
               </div>
               <div>
@@ -192,7 +223,11 @@ export const ClassesAndHomeroomView: React.FC<ClassesViewProps> = ({
               </div>
             </div>
             <div className="flex justify-end">
-              <button type="submit" className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={!selectedClassId || !selectedTeacherId}
+                className="px-5 py-2.5 rounded-xl bg-blue-600 disabled:opacity-50 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer"
+              >
                 <UserCheck className="w-4 h-4" />
                 <span>Simpan Penetapan Wali Kelas</span>
               </button>
@@ -354,43 +389,49 @@ export const ClassesAndHomeroomView: React.FC<ClassesViewProps> = ({
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {filteredClasses.map((cls) => {
-          const enrolledCount = students.filter((s) => s.classId === cls.id && s.status === 'Aktif').length;
-          return (
-            <div key={cls.id} className="glass-surface rounded-2xl p-5 flex flex-col justify-between gap-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-xs text-blue-700 dark:text-blue-300 font-semibold">
-                    Tingkat {cls.gradeLevel}{cls.major ? ` · ${cls.major}` : ''}
-                  </p>
-                  <h3 className="font-display text-xl font-bold text-slate-900 dark:text-white mt-0.5">
-                    {cls.name}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Wali Kelas: {getTeacherName(cls.homeroomTeacherId)}
-                  </p>
-                </div>
-                <span className="font-mono text-sm font-bold text-slate-700 dark:text-slate-200 tabular-nums">
-                  {enrolledCount}/{cls.capacity} siswa
-                </span>
-              </div>
-              <div className="flex items-center justify-between pt-3 border-t border-slate-200/70 dark:border-slate-700/60 text-xs">
-                <span className="font-mono text-slate-500">TA {cls.academicYear}</span>
-                {canEdit && (
-                  <div className="flex items-center gap-1.5">
-                    <button type="button" onClick={() => openEdit(cls)} className="px-2.5 py-1.5 rounded-lg bg-blue-600/10 text-blue-700 dark:text-blue-300 font-semibold inline-flex items-center gap-1">
-                      <Edit2 className="w-3.5 h-3.5" />
-                      <span>Edit</span>
-                    </button>
-                    <button type="button" onClick={() => onDeleteClass(cls.id)} aria-label={`Hapus ${formatClassToastLabel(cls.name)}`} className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-600">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+        {filteredClasses.length === 0 ? (
+          <div className="md:col-span-2 glass-surface rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+            Belum ada data kelas yang sesuai dengan filter atau pencarian saat ini.
+          </div>
+        ) : (
+          filteredClasses.map((cls) => {
+            const enrolledCount = students.filter((s) => s.classId === cls.id && s.status === 'Aktif').length;
+            return (
+              <div key={cls.id} className="glass-surface rounded-2xl p-5 flex flex-col justify-between gap-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs text-blue-700 dark:text-blue-300 font-semibold">
+                      Tingkat {cls.gradeLevel}{cls.major ? ` · ${cls.major}` : ''}
+                    </p>
+                    <h3 className="font-display text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                      {cls.name}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      Wali Kelas: {getTeacherName(cls.homeroomTeacherId)}
+                    </p>
                   </div>
-                )}
+                  <span className="font-mono text-sm font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                    {enrolledCount}/{cls.capacity} siswa
+                  </span>
+                </div>
+                <div className="flex items-center justify-between pt-3 border-t border-slate-200/70 dark:border-slate-700/60 text-xs">
+                  <span className="font-mono text-slate-500">TA {cls.academicYear}</span>
+                  {canEdit && (
+                    <div className="flex items-center gap-1.5">
+                      <button type="button" onClick={() => openEdit(cls)} className="px-2.5 py-1.5 rounded-lg bg-blue-600/10 text-blue-700 dark:text-blue-300 font-semibold inline-flex items-center gap-1">
+                        <Edit2 className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+                      <button type="button" onClick={() => onDeleteClass(cls.id)} aria-label={`Hapus ${formatClassToastLabel(cls.name)}`} className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-600">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
     </div>
   );
