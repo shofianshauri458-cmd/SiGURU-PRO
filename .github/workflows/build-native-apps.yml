@@ -1,0 +1,63 @@
+name: Build Native Apps (EXE, APK, iOS)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --legacy-peer-deps
+      - run: npm run build
+      - run: npm install --no-save electron electron-builder
+      - run: npx electron-builder --config electron-builder.json --win --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe-installer
+          path: release/*.exe
+
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm install --legacy-peer-deps
+      - run: npm run build
+      - run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+      - run: npx cap add android && npx cap sync android
+      - name: Build Debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+
+  build-ios-project:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --legacy-peer-deps
+      - run: npm run build
+      - run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
+      - run: npx cap add ios && npx cap sync ios
+      - name: Build Unsigned iOS Archive
+        working-directory: ios/App
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-xcode-app
+          path: ios/App/build/Release-iphoneos/
