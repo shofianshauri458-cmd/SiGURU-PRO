@@ -38,7 +38,7 @@ test('Session token store saves, retrieves, and deletes tokens cleanly', () => {
   assert.equal(getSessionToken(undefined), null);
 });
 
-test('App URL, redirect URI, and Origin CSRF checks honor APP_URL', () => {
+test('App URL, redirect URI, and Origin CSRF checks honor APP_URL and reject invalid placeholders', () => {
   const prevAppUrl = process.env['APP_URL'];
   process.env['APP_URL'] = 'https://example-app.run.app/';
   try {
@@ -48,6 +48,14 @@ test('App URL, redirect URI, and Origin CSRF checks honor APP_URL', () => {
     assert.equal(isAllowedRequestOrigin('https://example-app.run.app'), true);
     assert.equal(isAllowedRequestOrigin('https://evil.example.com'), false);
     assert.equal(isAllowedRequestOrigin(undefined), false);
+
+    process.env['APP_URL'] = 'MY_APP_URL';
+    assert.equal(getAppUrl('https://fallback-app.run.app/settings'), 'https://fallback-app.run.app');
+    assert.equal(
+      getRedirectUri('/auth/callback', 'https://fallback-app.run.app/settings'),
+      'https://fallback-app.run.app/auth/callback',
+    );
+    assert.equal(getAppUrl(), 'http://localhost:3000');
   } finally {
     if (prevAppUrl === undefined) {
       delete process.env['APP_URL'];

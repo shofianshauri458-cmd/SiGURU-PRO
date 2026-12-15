@@ -13,6 +13,8 @@ interface UsersViewProps {
   onAddUser: (user: UserAccount) => void;
   onUpdateUser: (user: UserAccount) => void;
   onDeleteUser: (userId: string) => void;
+  onClearOtherUsers?: () => void;
+  onClearLogs?: () => void;
 }
 
 export const UsersView: React.FC<UsersViewProps> = ({
@@ -24,6 +26,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
   onAddUser,
   onUpdateUser,
   onDeleteUser,
+  onClearOtherUsers,
+  onClearLogs,
 }) => {
   const [tab, setTab] = useState<'list' | 'pending' | 'logs'>('list');
   const [editingUser, setEditingUser] = useState<UserAccount | null>(null);
@@ -45,6 +49,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
   // Delete user modal
   const [deleteTarget, setDeleteTarget] = useState<UserAccount | null>(null);
   const [actionError, setActionError] = useState('');
+  const [confirmClearUsers, setConfirmClearUsers] = useState(false);
+  const [confirmClearLogs, setConfirmClearLogs] = useState(false);
 
   const pendingUsers = users.filter((u) => u.status === 'pending');
 
@@ -155,14 +161,26 @@ export const UsersView: React.FC<UsersViewProps> = ({
             Kelola akun Admin & Guru, persetujuan pendaftaran baru, izin kelas/mapel, dan riwayat aktivitas.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowAddForm((prev) => !prev)}
-          className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2 whitespace-nowrap self-start"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>Tambah Pengguna</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {onClearOtherUsers && users.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setConfirmClearUsers(true)}
+              className="px-4 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Kosongkan Pengguna</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowAddForm((prev) => !prev)}
+            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2 whitespace-nowrap"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Tambah Pengguna</span>
+          </button>
+        </div>
       </div>
 
       {actionError && (
@@ -381,22 +399,43 @@ export const UsersView: React.FC<UsersViewProps> = ({
       )}
 
       {tab === 'logs' && (
-        <div className="glass-surface rounded-2xl p-6">
-          <div className="divide-y divide-slate-200/60 dark:divide-slate-700/50">
-            {activityLogs.map((log) => (
-              <div key={log.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <p className="text-sm font-medium text-slate-900 dark:text-white">{log.action}</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {log.actorName} ({log.actorRole.toUpperCase()}) · {log.module}
-                  </p>
+        <div className="glass-surface rounded-2xl p-6 space-y-4">
+          {onClearLogs && activityLogs.length > 0 && (
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200/70 dark:border-slate-700/60">
+              <span className="text-xs text-slate-600 dark:text-slate-300">
+                Total <span className="font-mono font-bold text-slate-900 dark:text-white">{activityLogs.length}</span> catatan aktivitas
+              </span>
+              <button
+                type="button"
+                onClick={() => setConfirmClearLogs(true)}
+                className="px-3.5 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Kosongkan Riwayat</span>
+              </button>
+            </div>
+          )}
+          {activityLogs.length === 0 ? (
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Belum ada aktivitas sistem yang tercatat.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-200/60 dark:divide-slate-700/50">
+              {activityLogs.map((log) => (
+                <div key={log.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium text-slate-900 dark:text-white">{log.action}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {log.actorName} ({log.actorRole.toUpperCase()}) · {log.module}
+                    </p>
+                  </div>
+                  <span className="text-xs font-mono text-slate-500 tabular-nums">
+                    {new Date(log.createdAt).toLocaleString('id-ID')}
+                  </span>
                 </div>
-                <span className="text-xs font-mono text-slate-500 tabular-nums">
-                  {new Date(log.createdAt).toLocaleString('id-ID')}
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -592,6 +631,63 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold"
               >
                 Hapus Permanen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Confirm Clear Other Users Modal */}
+      {confirmClearUsers && onClearOtherUsers && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-surface max-w-md w-full rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Kosongkan Akun Pengguna Lain?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Seluruh akun pengguna dan pendaftaran tertunda selain akun aktif Anda (<span className="font-semibold">{currentUser.fullName}</span>) akan dihapus agar Anda tetap dapat mengakses sistem.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmClearUsers(false)} className="px-4 py-2 rounded-xl border text-sm">
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearUsers(false);
+                  onClearOtherUsers();
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold"
+              >
+                Ya, Kosongkan Pengguna
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Clear Logs Modal */}
+      {confirmClearLogs && onClearLogs && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-surface max-w-md w-full rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Kosongkan Riwayat Aktivitas?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Seluruh log login dan riwayat aktivitas sistem ({activityLogs.length} catatan) akan dikosongkan.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmClearLogs(false)} className="px-4 py-2 rounded-xl border text-sm">
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearLogs(false);
+                  onClearLogs();
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold"
+              >
+                Ya, Kosongkan Riwayat
               </button>
             </div>
           </div>

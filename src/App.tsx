@@ -20,6 +20,7 @@ import {
   Settings,
   Shield,
   Sun,
+  Terminal,
   UserCheck,
   Users,
   X,
@@ -29,6 +30,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { ClassRosterView } from './components/ClassRosterView';
 import { ClassesAndHomeroomView } from './components/ClassesAndHomeroomView';
 import { DashboardView } from './components/DashboardView';
+import { DeveloperToolsView } from './components/DeveloperToolsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GradesView } from './components/GradesView';
 import { ImportExportView } from './components/ImportExportView';
@@ -42,17 +44,21 @@ import { SettingsView } from './components/SettingsView';
 import { StudentsView } from './components/StudentsView';
 import { TeachersView } from './components/TeachersView';
 import { UsersView } from './components/UsersView';
+import { APP_VARIANT } from './config/appVariant';
 import { useAppDatabase } from './hooks/useAppDatabase';
 import type { NavSection } from './types';
 import { APP_THEMES, getAppTheme } from './utils/themes';
 import {
   assignHomeroomTeacher,
+  deleteAttendanceByClassAndDate,
+  deleteAttendanceRecords,
   extractUniqueTeacherSubjects,
   hasAnyGradeScore,
   mergeMissingTeacherSubjects,
   pruneUserAllowedSubjects,
   recalculateAllGrades,
   syncSubjectsWithTeachers,
+  updateAttendanceRecord,
   upsertAttendanceBatch,
 } from './utils/calculations';
 import { NAV_LABELS, peekBackTarget, popNavHistory, pushNavHistory } from './utils/navigation';
@@ -96,6 +102,23 @@ function GuruAdminProApp() {
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [themePopoverOpen]);
+
+  useEffect(() => {
+    const handleDownloadFeedback = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string; tone?: 'success' | 'error' | 'info' }>).detail;
+      if (detail?.message) {
+        notify(detail.message, detail.tone ?? 'success');
+      }
+    };
+    window.addEventListener('app:download-feedback', handleDownloadFeedback);
+    return () => window.removeEventListener('app:download-feedback', handleDownloadFeedback);
+  }, [notify]);
+
+  useEffect(() => {
+    if (APP_VARIANT.flavor === 'dev') {
+      document.title = `${APP_VARIANT.appName} — Varian Pengembang`;
+    }
+  }, []);
 
   if (!currentUser) {
     return (
@@ -164,6 +187,9 @@ function GuruAdminProApp() {
     { id: 'lesson-docs', label: 'Perangkat Ajar', icon: <BookOpen className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canManageDocs },
     { id: 'reports', label: 'Pusat Laporan', icon: <FileText className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canViewReports },
     { id: 'settings', label: 'Pengaturan', icon: <Settings className="w-4 h-4" />, visible: true },
+    ...(APP_VARIANT.enableDeveloperTools
+      ? [{ id: 'developer-tools' as NavSection, label: 'Developer Tools', icon: <Terminal className="w-4 h-4" />, visible: true }]
+      : []),
   ];
 
   const visibleNavItems = navItems.filter((item) => item.visible);
@@ -209,7 +235,7 @@ function GuruAdminProApp() {
           )}
           <div className="min-w-0">
             <p className="font-display font-bold text-sm text-slate-900 dark:text-white truncate">
-              GURU ADMIN PRO
+              {APP_VARIANT.appName}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
               {db.school.name}
@@ -253,75 +279,95 @@ function GuruAdminProApp() {
         </div>
       </aside>
 
-      {/* Mobile Drawer */}
+      {/* Mobile Bottom-Sheet Navigation Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden bg-slate-950/50 backdrop-blur-sm flex">
-          <div className="w-72 max-w-[85vw] glass-sidebar h-full flex flex-col p-4">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200/70 dark:border-slate-700/60">
-              <span className="font-display font-bold text-base text-slate-900 dark:text-white">
-                GURU ADMIN PRO
-              </span>
-              <button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Tutup menu" className="p-1.5 rounded-lg">
+        <div
+          className="fixed inset-0 z-50 lg:hidden bg-slate-950/55 backdrop-blur-sm flex items-end"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            className="w-full max-h-[84vh] rounded-t-3xl glass-surface border-t border-white/60 dark:border-slate-700/70 flex flex-col p-4 pb-6 shadow-2xl animate-glass-enter"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-10 h-1.5 rounded-full bg-slate-300/90 dark:bg-slate-600 mx-auto mb-3 shrink-0" />
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200/70 dark:border-slate-700/60">
+              <div className="min-w-0">
+                <p className="font-display font-bold text-base text-slate-900 dark:text-white truncate">
+                  Menu Navigasi
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  {currentUser.fullName} · {currentUser.role === 'admin' ? 'Administrator' : 'Guru'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Tutup menu"
+                className="p-2 rounded-xl min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-white/60 dark:hover:bg-slate-800/60 cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav aria-label="Menu Mobile" className="flex-1 overflow-y-auto py-3 space-y-1">
+
+            <nav aria-label="Menu Mobile" className="flex-1 overflow-y-auto py-3 grid grid-cols-2 gap-2">
               {visibleNavItems.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => navigateTo(item.id)}
-                  className={`w-full px-3.5 py-2.5 rounded-xl text-left text-xs font-semibold flex items-center gap-3 ${
+                  className={`w-full px-3 py-2.5 min-h-[44px] rounded-xl text-left text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
                     activeNav === item.id
                       ? 'nav-item-active'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/60'
+                      : 'bg-white/50 dark:bg-slate-900/50 text-slate-700 dark:text-slate-200 hover:bg-white/80 dark:hover:bg-slate-800/70'
                   }`}
                 >
-                  {item.icon}
-                  <span>{item.label}</span>
+                  <span className="shrink-0">{item.icon}</span>
+                  <span className="truncate">{item.label}</span>
                 </button>
               ))}
             </nav>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                setLogoutConfirmOpen(true);
-              }}
-              className="mt-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-red-600 bg-red-500/10 flex items-center gap-2"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Keluar Sesi</span>
-            </button>
+
+            <div className="pt-2 border-t border-slate-200/70 dark:border-slate-700/60 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setLogoutConfirmOpen(true);
+                }}
+                className="flex-1 px-4 py-2.5 min-h-[44px] rounded-xl text-xs font-semibold text-red-600 dark:text-red-400 bg-red-500/10 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Keluar Sesi</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-4 py-2.5 min-h-[44px] rounded-xl text-xs font-semibold border border-slate-300/70 dark:border-slate-700 cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
-        {/* Clean 3-Zone Top Bar */}
-        <header className="sticky top-0 z-20 glass-surface border-b border-white/60 dark:border-slate-700/60 px-4 sm:px-8 py-3 flex items-center justify-between gap-4 no-print">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Buka menu navigasi"
-              className="lg:hidden p-2 rounded-xl hover:bg-white/60 dark:hover:bg-slate-800/60"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
+      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen min-w-0 overflow-x-hidden">
+        {/* Clean Top Bar (mobile menu trigger moved to bottom bar for thumb reach) */}
+        <header className="sticky top-0 z-20 glass-surface border-b border-white/60 dark:border-slate-700/60 px-3.5 sm:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4 no-print">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <span className="font-display font-semibold text-sm sm:text-base text-slate-900 dark:text-white truncate">
               {visibleNavItems.find((i) => i.id === activeNav)?.label ?? 'Dashboard'}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton compact onOpenDeploymentGuide={() => navigateTo('settings')} />
             <button
               type="button"
               onClick={runSyncNow}
               aria-label="Sinkronkan data sekarang"
-              className="px-3 py-2 rounded-xl bg-white/70 dark:bg-slate-800/70 border border-slate-300/60 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="px-2.5 sm:px-3 py-2 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-300/60 dark:border-slate-700/70 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer min-h-[40px]"
             >
               <RefreshCw className="w-3.5 h-3.5 theme-accent-text" />
               <span className="hidden sm:inline">{isOnline ? 'Sinkron' : 'Offline'}</span>
@@ -334,7 +380,7 @@ function GuruAdminProApp() {
                 aria-label="Pilih tema aplikasi"
                 aria-expanded={themePopoverOpen}
                 title={`Tema: ${getAppTheme(appTheme).name}`}
-                className="px-2.5 py-2 rounded-xl bg-white/70 dark:bg-slate-800/70 border border-slate-300/60 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                className="px-2.5 py-2 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-300/60 dark:border-slate-700/70 text-xs font-semibold flex items-center gap-1.5 cursor-pointer min-h-[40px]"
               >
                 <Palette className="w-4 h-4 theme-accent-text" />
                 <span className="hidden md:inline text-slate-700 dark:text-slate-200">Tema</span>
@@ -391,7 +437,7 @@ function GuruAdminProApp() {
               type="button"
               onClick={() => setIsDark((p) => !p)}
               aria-label={isDark ? 'Ganti ke Mode Terang' : 'Ganti ke Mode Gelap'}
-              className="p-2 rounded-xl bg-white/70 dark:bg-slate-800/70 border border-slate-300/60 dark:border-slate-700 cursor-pointer"
+              className="p-2 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-300/60 dark:border-slate-700/70 cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
             >
               {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 theme-accent-text" />}
             </button>
@@ -399,7 +445,7 @@ function GuruAdminProApp() {
               type="button"
               onClick={() => setLogoutConfirmOpen(true)}
               aria-label="Logout"
-              className="lg:hidden p-2 rounded-xl bg-red-500/10 text-red-600"
+              className="lg:hidden p-2 rounded-xl bg-red-500/10 text-red-500 dark:text-red-400 min-w-[40px] min-h-[40px] flex items-center justify-center cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -407,7 +453,7 @@ function GuruAdminProApp() {
         </header>
         <OfflineIndicator />
 
-        <main className="flex-1 p-4 sm:p-8 pb-24 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 max-w-7xl w-full mx-auto">
           {activeNav === 'dashboard' && (
             <DashboardView
               db={db}
@@ -711,6 +757,36 @@ function GuruAdminProApp() {
                 );
                 notify(`Absensi ${items.length} siswa berhasil disimpan.`);
               }}
+              onUpdateRecord={(params) => {
+                updateDb(
+                  (prev) => ({
+                    ...prev,
+                    attendance: updateAttendanceRecord(prev.attendance, params),
+                  }),
+                  { module: 'Absensi Siswa', action: `Mengedit absensi tanggal ${params.date} (${params.status})` }
+                );
+                notify('Perubahan absensi siswa berhasil disimpan.');
+              }}
+              onDeleteRecords={(ids) => {
+                updateDb(
+                  (prev) => ({
+                    ...prev,
+                    attendance: deleteAttendanceRecords(prev.attendance, ids),
+                  }),
+                  { module: 'Absensi Siswa', action: `Menghapus ${ids.length} catatan absensi` }
+                );
+                notify(`${ids.length} catatan absensi berhasil dihapus.`, 'info');
+              }}
+              onDeleteByDate={(classId, date) => {
+                updateDb(
+                  (prev) => ({
+                    ...prev,
+                    attendance: deleteAttendanceByClassAndDate(prev.attendance, classId, date),
+                  }),
+                  { module: 'Absensi Siswa', action: `Menghapus seluruh absensi kelas tanggal ${date}` }
+                );
+                notify(`Seluruh absensi tanggal ${date} berhasil dihapus.`, 'info');
+              }}
             />
           )}
 
@@ -790,7 +866,28 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'reports' && <ReportsCenterView db={db} currentUser={currentUser} />}
+          {activeNav === 'reports' && (
+            <ReportsCenterView
+              db={db}
+              currentUser={currentUser}
+              onUpdateSignature={(reportSignature) => {
+                updateDb(
+                  (prev) => ({
+                    ...prev,
+                    school: {
+                      ...prev.school,
+                      reportFooterCity: reportSignature.city || prev.school.reportFooterCity,
+                      reportSignature,
+                      version: prev.school.version + 1,
+                      updatedAt: new Date().toISOString(),
+                    },
+                  }),
+                  { module: 'Pusat Laporan', action: 'Memperbarui konfigurasi tanda tangan laporan' }
+                );
+                notify('Pengaturan tanda tangan laporan berhasil disimpan.');
+              }}
+            />
+          )}
 
           {activeNav === 'master-data' && (
             <MasterDataView
@@ -966,6 +1063,13 @@ function GuruAdminProApp() {
               }}
             />
           )}
+
+          {APP_VARIANT.enableDeveloperTools && activeNav === 'developer-tools' && (
+            <DeveloperToolsView
+              onResetSandboxDb={resetToSeed}
+              notify={notify}
+            />
+          )}
         </main>
       </div>
 
@@ -1000,8 +1104,108 @@ function GuruAdminProApp() {
         </div>
       )}
 
-      {/* Back to Previous Page Floating Navigation (Bottom-Right Corner) */}
-      <div className="fixed bottom-5 right-5 z-40 no-print">
+      {/* Mobile Fixed Bottom Navigation Dock (Thumb-Zone Ergonomics) */}
+      <nav
+        aria-label="Navigasi Bawah"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 glass-surface border-t border-white/60 dark:border-slate-700/70 px-2 py-1.5 no-print"
+      >
+        <div className="grid grid-cols-5 items-center gap-1 max-w-lg mx-auto">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-label="Buka semua menu"
+            aria-expanded={mobileMenuOpen}
+            className={`min-h-[44px] py-1 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              mobileMenuOpen
+                ? 'nav-item-active'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/60'
+            }`}
+          >
+            <Menu className="w-5 h-5 shrink-0" />
+            <span>Menu</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo('dashboard')}
+            aria-current={activeNav === 'dashboard' ? 'page' : undefined}
+            className={`min-h-[44px] py-1 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              activeNav === 'dashboard'
+                ? 'nav-item-active'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/60'
+            }`}
+          >
+            <LayoutDashboard className="w-5 h-5 shrink-0" />
+            <span>Dashboard</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo(visibleIdSet.has('attendance') ? 'attendance' : 'class-roster')}
+            aria-current={
+              activeNav === (visibleIdSet.has('attendance') ? 'attendance' : 'class-roster')
+                ? 'page'
+                : undefined
+            }
+            className={`min-h-[44px] py-1 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              activeNav === (visibleIdSet.has('attendance') ? 'attendance' : 'class-roster')
+                ? 'nav-item-active'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/60'
+            }`}
+          >
+            {visibleIdSet.has('attendance') ? (
+              <CalendarCheck className="w-5 h-5 shrink-0" />
+            ) : (
+              <Users className="w-5 h-5 shrink-0" />
+            )}
+            <span>{visibleIdSet.has('attendance') ? 'Absensi' : 'Kelas'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo(visibleIdSet.has('grades') ? 'grades' : 'settings')}
+            aria-current={
+              activeNav === (visibleIdSet.has('grades') ? 'grades' : 'settings')
+                ? 'page'
+                : undefined
+            }
+            className={`min-h-[44px] py-1 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              activeNav === (visibleIdSet.has('grades') ? 'grades' : 'settings')
+                ? 'nav-item-active'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/60'
+            }`}
+          >
+            {visibleIdSet.has('grades') ? (
+              <ClipboardList className="w-5 h-5 shrink-0" />
+            ) : (
+              <Settings className="w-5 h-5 shrink-0" />
+            )}
+            <span>{visibleIdSet.has('grades') ? 'Nilai' : 'Setelan'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={goBack}
+            disabled={!backTarget}
+            aria-label={
+              backTarget
+                ? `Kembali ke halaman sebelumnya: ${NAV_LABELS[backTarget]}`
+                : 'Sudah di halaman awal'
+            }
+            className={`min-h-[44px] py-1 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors ${
+              backTarget
+                ? 'text-slate-700 dark:text-slate-200 hover:bg-white/60 dark:hover:bg-slate-800/60 cursor-pointer'
+                : 'text-slate-400 dark:text-slate-600 opacity-50 cursor-not-allowed'
+            }`}
+          >
+            <ArrowLeft className="w-5 h-5 shrink-0" />
+            <span>Kembali</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Back to Previous Page Floating Navigation (Desktop Bottom-Right Corner) */}
+      <div className="hidden lg:block fixed bottom-5 right-5 z-40 no-print">
         <button
           type="button"
           onClick={goBack}

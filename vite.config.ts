@@ -2,10 +2,15 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
 export default defineConfig(() => {
+  const isDevFlavor = process.env['VITE_APP_FLAVOR'] === 'dev';
   return {
     plugins: [
       react(),
@@ -20,8 +25,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'GURU ADMIN PRO',
-          short_name: 'GuruAdmin',
+          name: isDevFlavor ? 'GURU ADMIN PRO DEV' : 'GURU ADMIN PRO',
+          short_name: isDevFlavor ? 'GuruAdminDev' : 'GuruAdmin',
           description: 'Aplikasi Administrasi Guru SMA Lengkap: Absensi, Penilaian, Perangkat Ajar, dan Laporan Resmi.',
           theme_color: '#1d4ed8',
           background_color: '#eff6ff',
@@ -52,6 +57,12 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
+          globIgnores: ['**/Screenshot_*', '**/assets/aistudio/Screenshot_*'],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/downloads\//,
+            /^\/\.well-known\//,
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

@@ -35,10 +35,10 @@ test('isRunningStandalone detects installed PWA/desktop/native shell modes', () 
   assert.equal(isRunningStandalone(false, false), false);
 });
 
-test('NATIVE_BUILD_TARGETS covers Windows .EXE, Android .APK, and iOS .IPA', () => {
+test('NATIVE_BUILD_TARGETS covers Android .APK only', () => {
   assert.deepEqual(
     NATIVE_BUILD_TARGETS.map((t) => t.id),
-    ['exe', 'apk', 'ios']
+    ['apk']
   );
   for (const target of NATIVE_BUILD_TARGETS) {
     assert.ok(target.commands.length >= 3);

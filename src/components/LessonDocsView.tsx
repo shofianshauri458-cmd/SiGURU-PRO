@@ -2,7 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Download, Eye, FileText, Plus, Printer, Search, Trash2, Upload, X } from 'lucide-react';
 import type { LessonDocCategory, LessonDocument, SchoolIdentity, SemesterType, Teacher, UserAccount } from '../types';
 import { generateInternalId } from '../utils/calculations';
-import { downloadLessonDocTemplate, exportOfficialPdf, exportWordDocument, parseDocxFile } from '../utils/documents';
+import {
+  downloadLessonDocTemplate,
+  exportOfficialPdf,
+  exportWordDocument,
+  parseDocxFile,
+  sanitizeHtmlPreview,
+} from '../utils/documents';
 
 const CATEGORIES: LessonDocCategory[] = [
   'Kalender Pendidikan',
@@ -32,6 +38,7 @@ interface LessonDocsViewProps {
   onAdd: (doc: LessonDocument) => void;
   onUpdate: (doc: LessonDocument) => void;
   onDelete: (id: string) => void;
+  onClearAll?: () => void;
 }
 
 export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
@@ -41,12 +48,14 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
   currentUser,
   onAdd,
   onDelete,
+  onClearAll,
 }) => {
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | LessonDocCategory>('ALL');
   const [groupBy, setGroupBy] = useState<'none' | 'subject' | 'teacher'>('none');
   const [previewDoc, setPreviewDoc] = useState<LessonDocument | null>(null);
   const [showAdd, setShowAdd] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   // Add / Upload state
   const [title, setTitle] = useState('');
@@ -96,7 +105,7 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
       setFileType('DOCX');
       try {
         const parsed = await parseDocxFile(file);
-        setHtmlPreview(parsed.html);
+        setHtmlPreview(sanitizeHtmlPreview(parsed.html));
         setContentText(parsed.text);
       } catch {
         setContentText('File DOCX diunggah.');
@@ -179,14 +188,26 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
             Kelola 17 kategori perangkat ajar, upload/preview file Word DOCX, unduh template siap isi, dan ekspor ke DOCX/PDF.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowAdd((p) => !p)}
-          className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2 self-start"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Upload / Buat Dokumen</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {(currentUser.role === 'admin' || currentUser.permissions.canManageDocs) && onClearAll && documents.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmClearAll(true)}
+              className="px-4 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-2 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Kosongkan Dokumen</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowAdd((p) => !p)}
+            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Upload / Buat Dokumen</span>
+          </button>
+        </div>
       </div>
 
       {/* Template Downloader */}
@@ -237,7 +258,12 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
               <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600/10 text-blue-700 dark:text-blue-300 text-xs font-semibold cursor-pointer">
                 <Upload className="w-4 h-4" />
                 <span>{fileName ? `File dipilih: ${fileName}` : 'Pilih File DOCX / PDF dari Perangkat'}</span>
-                <input type="file" accept=".docx,.pdf,.txt" onChange={handleFileUpload} className="hidden" />
+                <input
+                  type="file"
+                  accept=".docx,.pdf,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain"
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
               </label>
             </div>
             <div>
@@ -320,13 +346,17 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
       </div>
 
       {/* Document Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {filtered.map((doc) => (
+      {filtered.length === 0 ? (
+        <div className="glass-surface rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+          Belum ada dokumen perangkat pembelajaran yang sesuai dengan pencarian atau filter.
+        </div>
+      ) : (() => {
+        const renderDocCard = (doc: LessonDocument) => (
           <div key={doc.id} className="glass-surface rounded-2xl p-5 flex flex-col justify-between gap-4">
             <div>
               <div className="flex items-start justify-between gap-2">
                 <p className="text-xs font-semibold text-blue-700 dark:text-blue-300">
-                  {doc.category} · {doc.subject}
+                  {doc.category} · {doc.subject || 'Umum'}
                 </p>
                 <span className="font-mono text-xs text-slate-500">{doc.fileType} · {doc.fileSizeKb} KB</span>
               </div>
@@ -344,7 +374,7 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setPreviewDoc(doc)}
-                className="px-3 py-1.5 rounded-lg bg-blue-600/10 text-blue-700 dark:text-blue-300 text-xs font-semibold flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-lg bg-blue-600/10 text-blue-700 dark:text-blue-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <Eye className="w-3.5 h-3.5" />
                 <span>Preview</span>
@@ -353,7 +383,7 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleExportDocx(doc)}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   <span>DOCX</span>
@@ -361,7 +391,7 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleExportPdf(doc)}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>PDF</span>
@@ -371,7 +401,7 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
                     type="button"
                     onClick={() => onDelete(doc.id)}
                     aria-label={`Hapus dokumen ${doc.title}`}
-                    className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-600"
+                    className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-600 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -379,8 +409,44 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
               </div>
             </div>
           </div>
-        ))}
-      </div>
+        );
+
+        if (groupBy === 'none') {
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filtered.map(renderDocCard)}
+            </div>
+          );
+        }
+
+        const groups = new Map<string, LessonDocument[]>();
+        for (const doc of filtered) {
+          const key = groupBy === 'subject' ? (doc.subject || 'Tanpa Mapel') : (doc.teacherName || 'Tanpa Guru');
+          const list = groups.get(key) ?? [];
+          list.push(doc);
+          groups.set(key, list);
+        }
+
+        return (
+          <div className="space-y-6">
+            {Array.from(groups.entries()).map(([groupLabel, groupDocs]) => (
+              <div key={groupLabel} className="space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-slate-700/60 pb-2">
+                  <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                    {groupBy === 'subject' ? `Mapel: ${groupLabel}` : `Guru: ${groupLabel}`}
+                  </h2>
+                  <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    {groupDocs.length} dokumen
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {groupDocs.map(renderDocCard)}
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
 
       {/* Document Preview Modal */}
       {previewDoc && (
@@ -401,17 +467,50 @@ export const LessonDocsView: React.FC<LessonDocsViewProps> = ({
             </div>
             <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-800 dark:text-slate-200 space-y-3">
               <div className="flex items-center gap-3 pb-3 border-b border-slate-200 dark:border-slate-700">
-                <img src={school.logoUrl} alt={school.name} className="w-10 h-10 rounded-lg object-cover" />
+                {school.logoUrl && (
+                  <img src={school.logoUrl} alt={school.name || 'Logo Sekolah'} className="w-10 h-10 rounded-lg object-cover" />
+                )}
                 <div>
-                  <p className="font-bold text-xs">{school.name}</p>
+                  <p className="font-bold text-xs">{school.name || 'Nama Sekolah Belum Diisi'}</p>
                   <p className="text-xs text-slate-500">{previewDoc.teacherName} · TA {previewDoc.academicYear}</p>
                 </div>
               </div>
               {previewDoc.htmlPreview ? (
-                <div className="prose prose-sm dark:prose-invert max-w-none" dangerouslySetInnerHTML={{ __html: previewDoc.htmlPreview }} />
+                <div
+                  className="prose prose-sm dark:prose-invert max-w-none"
+                  dangerouslySetInnerHTML={{ __html: sanitizeHtmlPreview(previewDoc.htmlPreview) }}
+                />
               ) : (
                 <p className="whitespace-pre-line leading-relaxed">{previewDoc.contentText}</p>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmClearAll && onClearAll && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-surface max-w-md w-full rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Kosongkan Semua Perangkat Pembelajaran?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Seluruh dokumen perangkat ajar ({documents.length} dokumen) akan dikosongkan dari sistem.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmClearAll(false)} className="px-4 py-2 rounded-xl border text-sm">
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearAll(false);
+                  onClearAll();
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold"
+              >
+                Ya, Kosongkan Semua
+              </button>
             </div>
           </div>
         </div>

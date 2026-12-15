@@ -324,74 +324,82 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/60 dark:divide-slate-700/50">
-              {filtered.map((s) => (
-                <tr key={s.id} className="hover:bg-white/40 dark:hover:bg-slate-800/40">
-                  <td className="px-5 py-3.5">
-                    <p className="font-semibold text-slate-900 dark:text-white">{s.fullName}</p>
-                    <p className="font-mono text-xs text-slate-500">
-                      {s.id} · {s.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
-                    </p>
-                  </td>
-                  <td className="px-5 py-3.5 font-mono text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-                    {formatCombinedNisNisn(s.nis, s.nisn) || '-'}
-                  </td>
-                  <td className="px-5 py-3.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    {getClassName(s.classId)}
-                  </td>
-                  <td className="px-5 py-3.5 text-xs text-slate-600 dark:text-slate-300">
-                    <div>{s.parentName || '-'}</div>
-                    <div className="font-mono">{s.parentPhone || '-'}</div>
-                  </td>
-                  <td className="px-5 py-3.5 text-xs font-semibold">
-                    <span className={s.status === 'Aktif' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600'}>
-                      {s.status}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3.5 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setHistoryTarget(s)}
-                        aria-label={`Riwayat akademik ${s.fullName}`}
-                        className="p-2 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300"
-                      >
-                        <History className="w-4 h-4" />
-                      </button>
-                      {canEdit && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTransferTarget(s);
-                              setTransferClassId(s.classId);
-                            }}
-                            aria-label={`Pindah kelas ${s.fullName}`}
-                            className="p-2 rounded-lg hover:bg-blue-500/10 text-blue-700 dark:text-blue-300"
-                          >
-                            <ArrowRightLeft className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEdit(s)}
-                            aria-label={`Edit siswa ${s.fullName}`}
-                            className="p-2 rounded-lg hover:bg-blue-500/10 text-blue-700 dark:text-blue-300"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDelete(s.id)}
-                            aria-label={`Hapus siswa ${s.fullName}`}
-                            className="p-2 rounded-lg hover:bg-red-500/10 text-red-600"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </>
-                      )}
-                    </div>
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-8 text-center text-slate-500 dark:text-slate-400">
+                    Belum ada data siswa yang sesuai dengan pencarian atau filter kelas saat ini.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filtered.map((s) => (
+                  <tr key={s.id} className="hover:bg-white/40 dark:hover:bg-slate-800/40">
+                    <td className="px-5 py-3.5">
+                      <p className="font-semibold text-slate-900 dark:text-white">{s.fullName}</p>
+                      <p className="font-mono text-xs text-slate-500">
+                        {s.id} · {s.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
+                      </p>
+                    </td>
+                    <td className="px-5 py-3.5 font-mono text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                      {formatCombinedNisNisn(s.nis, s.nisn) || '-'}
+                    </td>
+                    <td className="px-5 py-3.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      {getClassName(s.classId)}
+                    </td>
+                    <td className="px-5 py-3.5 text-xs text-slate-600 dark:text-slate-300">
+                      <div>{s.parentName || '-'}</div>
+                      <div className="font-mono">{s.parentPhone || '-'}</div>
+                    </td>
+                    <td className="px-5 py-3.5 text-xs font-semibold">
+                      <span className={s.status === 'Aktif' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600'}>
+                        {s.status}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setHistoryTarget(s)}
+                          aria-label={`Riwayat akademik ${s.fullName}`}
+                          className="p-2 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300"
+                        >
+                          <History className="w-4 h-4" />
+                        </button>
+                        {canEdit && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTransferTarget(s);
+                                setTransferClassId(s.classId);
+                              }}
+                              aria-label={`Pindah kelas ${s.fullName}`}
+                              className="p-2 rounded-lg hover:bg-blue-500/10 text-blue-700 dark:text-blue-300"
+                            >
+                              <ArrowRightLeft className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEdit(s)}
+                              aria-label={`Edit siswa ${s.fullName}`}
+                              className="p-2 rounded-lg hover:bg-blue-500/10 text-blue-700 dark:text-blue-300"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDelete(s.id)}
+                              aria-label={`Hapus siswa ${s.fullName}`}
+                              className="p-2 rounded-lg hover:bg-red-500/10 text-red-600"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

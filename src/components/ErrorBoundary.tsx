@@ -1,4 +1,5 @@
 import React from 'react';
+import { APP_VARIANT, recordDevDiagnostic } from '../config/appVariant';
 
 interface State {
   hasError: boolean;
@@ -16,7 +17,10 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   override componentDidCatch(error: Error): void {
-    console.error('App ErrorBoundary caught:', error);
+    recordDevDiagnostic('error', 'ErrorBoundary', error.message || 'Unhandled UI error');
+    if (APP_VARIANT.enableDebugLogs) {
+      console.error('App ErrorBoundary caught:', error.message);
+    }
   }
 
   override render() {

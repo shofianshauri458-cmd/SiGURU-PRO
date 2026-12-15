@@ -16,6 +16,7 @@ export const NAV_LABELS: Record<NavSection, string> = {
   'lesson-docs': 'Perangkat Ajar',
   reports: 'Pusat Laporan',
   settings: 'Pengaturan',
+  'developer-tools': 'Developer Tools',
 };
 
 export function pushNavHistory(

@@ -7,8 +7,9 @@ import {
   Database,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   KeyRound,
-  Laptop,
   Moon,
   Palette,
   Plus,
@@ -21,8 +22,11 @@ import {
 } from 'lucide-react';
 import type { AppDatabase, AppThemeId, SyncConflict, UserAccount } from '../types';
 import { generateSalt, hashPassword, verifyUserPassword } from '../utils/auth';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { NATIVE_BUILD_TARGETS } from '../utils/platform';
+import { downloadBlob } from '../utils/documents';
 import { APP_THEMES, getAppTheme } from '../utils/themes';
+import { AppCertificateAndDistributionPanel } from './AppCertificateAndDistributionPanel';
 import { GitHubIntegrationCard } from './GitHubIntegrationCard';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -41,10 +45,12 @@ interface SettingsViewProps {
   onResolveConflict: (id: string, choice: 'local' | 'remote') => void;
   onRestoreJson: (jsonText: string) => boolean;
   onResetSeed: () => void;
+  onClearAllData?: () => void;
   onUpdateSubjects: (subjects: string[]) => void;
   onSyncSubjectsFromTeachers?: () => void;
   onChangeOwnPassword: (newHash: string, newSalt: string) => void;
   onUpdateProfileName: (fullName: string, phone: string) => void;
+  onNotify?: (message: string, tone?: 'success' | 'error' | 'info') => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -62,18 +68,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onResolveConflict,
   onRestoreJson,
   onResetSeed,
+  onClearAllData,
   onUpdateSubjects,
   onSyncSubjectsFromTeachers,
   onChangeOwnPassword,
   onUpdateProfileName,
+  onNotify,
 }) => {
   const [profileName, setProfileName] = useState(currentUser.fullName);
   const [profilePhone, setProfilePhone] = useState(currentUser.phone);
   const [oldPass, setOldPass] = useState('');
   const [newPass, setNewPass] = useState('');
+  const [showOldPass, setShowOldPass] = useState(false);
+  const [showNewPass, setShowNewPass] = useState(false);
+  const [copiedNewPass, setCopiedNewPass] = useState(false);
   const [passMsg, setPassMsg] = useState('');
   const [newSubject, setNewSubject] = useState('');
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
+  const [confirmClearSubjects, setConfirmClearSubjects] = useState(false);
+  const [confirmClearAllData, setConfirmClearAllData] = useState(false);
 
   useEffect(() => {
     setProfileName(currentUser.fullName);
@@ -106,14 +119,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setPassMsg('Password Anda berhasil diperbarui.');
   };
 
-  const handleBackupDownload = () => {
+  const handleBackupDownload = async () => {
     const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Backup_GURU_ADMIN_PRO_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await downloadBlob(blob, `Backup_GURU_ADMIN_PRO_${new Date().toISOString().slice(0, 10)}.json`);
   };
 
   const handleRestoreUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -128,10 +136,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-          Pengaturan Aplikasi, Tema & Sinkronisasi
+          Pengaturan Aplikasi, Tema &amp; Sinkronisasi
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-300">
-          Pilih tema warna aplikasi, mode Terang/Gelap, profil akun, daftar mata pelajaran, backup/restore database, dan resolusi konflik sinkronisasi.
+          Pilih tema warna aplikasi, mode Terang/Gelap, profil akun, daftar mata pelajaran, serta backup dan restore database sekolah.
         </p>
       </div>
 
@@ -256,10 +264,69 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </p>
             {passMsg && <p className="text-xs theme-accent-text">{passMsg}</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input type="password" aria-label="Password lama" value={oldPass} onChange={(e) => setOldPass(e.target.value)} placeholder="Password lama" className="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm" />
-              <input type="password" aria-label="Password baru" value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="Password baru" className="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm" />
+              <div className="relative">
+                <input
+                  type={showOldPass ? 'text' : 'password'}
+                  aria-label="Password lama"
+                  value={oldPass}
+                  onChange={(e) => setOldPass(e.target.value)}
+                  autoComplete="current-password"
+                  spellCheck={false}
+                  placeholder="Password lama"
+                  className="w-full pl-3 pr-9 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowOldPass((p) => !p)}
+                  aria-label="Tampilkan atau sembunyikan password lama"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  {showOldPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  type={showNewPass ? 'text' : 'password'}
+                  aria-label="Password baru"
+                  value={newPass}
+                  onChange={(e) => setNewPass(e.target.value)}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  placeholder="Password baru"
+                  className={`w-full pl-3 ${newPass ? 'pr-16' : 'pr-9'} py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm font-mono`}
+                />
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                  {newPass && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await copyTextToClipboard(newPass);
+                        if (ok) {
+                          setCopiedNewPass(true);
+                          setTimeout(() => setCopiedNewPass(false), 2000);
+                          onNotify?.('Password baru disalin ke clipboard.', 'info');
+                        } else {
+                          onNotify?.('Browser memblokir salin otomatis. Blok teks password lalu tekan Ctrl+C.', 'error');
+                        }
+                      }}
+                      aria-label="Salin password baru"
+                      className="text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      {copiedNewPass ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPass((p) => !p)}
+                    aria-label="Tampilkan atau sembunyikan password baru"
+                    className="text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
             </div>
-            <button type="submit" className="px-4 py-2 rounded-xl border border-slate-300/70 dark:border-slate-700 text-xs font-semibold">
+            <button type="submit" className="px-4 py-2 rounded-xl border border-slate-300/70 dark:border-slate-700 text-xs font-semibold cursor-pointer">
               Simpan Password Baru
             </button>
           </form>
@@ -315,13 +382,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <label className="px-3.5 py-2 rounded-xl border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
                 <span>Restore JSON</span>
-                <input type="file" accept=".json" onChange={handleRestoreUpload} className="hidden" />
+                <input type="file" accept=".json,application/json" onChange={handleRestoreUpload} className="hidden" />
               </label>
               {currentUser.role === 'admin' && (
-                <button type="button" onClick={onResetSeed} className="px-3.5 py-2 rounded-xl bg-red-500/10 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-1.5">
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset Data Awal</span>
-                </button>
+                <>
+                  <button type="button" onClick={onResetSeed} className="px-3.5 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Data Awal</span>
+                  </button>
+                  {onClearAllData && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearAllData(true)}
+                      className="px-3.5 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Kosongkan Semua Data</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -334,16 +413,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
                 Pengaturan Mata Pelajaran
               </h2>
-              {onSyncSubjectsFromTeachers && (
-                <button
-                  type="button"
-                  onClick={onSyncSubjectsFromTeachers}
-                  className="px-3 py-1.5 rounded-xl border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5 theme-accent-text" />
-                  <span>Sinkronkan dari Data Guru</span>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {db.school.subjects.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearSubjects(true)}
+                    className="px-3 py-1.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Kosongkan Mapel</span>
+                  </button>
+                )}
+                {onSyncSubjectsFromTeachers && (
+                  <button
+                    type="button"
+                    onClick={onSyncSubjectsFromTeachers}
+                    className="px-3 py-1.5 rounded-xl border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 theme-accent-text" />
+                    <span>Sinkronkan dari Data Guru</span>
+                  </button>
+                )}
+              </div>
             </div>
             <div className="flex gap-2">
               <input
@@ -392,19 +483,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
         )}
 
-        {/* GitHub OAuth Integration & Cloud Backup */}
-        <GitHubIntegrationCard db={db} onRestoreJson={onRestoreJson} />
 
-        {/* Cross-Platform App Distribution */}
-        <section className="glass-surface rounded-2xl p-6 space-y-4 lg:col-span-2">
+
+        {/* Android APK, Developer Certificate & PWA Distribution */}
+        <section className="glass-surface rounded-2xl p-6 space-y-5 lg:col-span-2">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Laptop className="w-5 h-5 text-blue-600" />
-                <span>Aplikasi Desktop (.EXE), Android (.APK) & iPhone (iOS)</span>
+                <Smartphone className="w-5 h-5 theme-accent-text" />
+                <span>Aplikasi Android (.APK), Sertifikat Developer &amp; Distribusi HP</span>
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                Pasang langsung sebagai aplikasi mandiri (PWA Offline) di perangkat Anda, atau bangun file installer native menggunakan konfigurasi Electron & Capacitor yang sudah tersedia.
+                Pasang langsung sebagai aplikasi mandiri (PWA Offline), buat sertifikat developer permanen, dan sebarkan link atau file installer APK resmi ke semua pengguna HP.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -416,14 +506,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   rel="noopener noreferrer"
                   className="px-3.5 py-2.5 rounded-xl border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 hover:bg-white dark:hover:bg-slate-800 transition-colors"
                 >
-                  <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
+                  <ExternalLink className="w-3.5 h-3.5 theme-accent-text" />
                   <span>Buka Tab Penuh</span>
                 </a>
               )}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <AppCertificateAndDistributionPanel
+            currentUser={currentUser}
+            school={db.school}
+            onNotify={onNotify}
+          />
+
+          <div className="grid grid-cols-1 gap-4">
             {NATIVE_BUILD_TARGETS.map((target) => (
               <div
                 key={target.id}
@@ -431,11 +527,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-blue-700 dark:text-blue-300 flex items-center gap-1.5">
-                      {target.id === 'exe' ? <Laptop className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
+                    <span className="text-xs font-bold theme-accent-text flex items-center gap-1.5">
+                      <Smartphone className="w-4 h-4" />
                       <span>{target.platformLabel}</span>
                     </span>
-                    <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-500/10 text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0">
+                    <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded theme-accent-soft whitespace-nowrap shrink-0">
                       {target.packageFormat}
                     </span>
                   </div>
@@ -452,20 +548,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(target.commands.join('\n'));
-                    setCopiedTarget(target.id);
-                    setTimeout(() => setCopiedTarget(null), 2000);
+                  onClick={async () => {
+                    const ok = await copyTextToClipboard(target.commands.join('\n'));
+                    if (ok) {
+                      setCopiedTarget(target.id);
+                      setTimeout(() => setCopiedTarget(null), 2000);
+                      onNotify?.('Perintah build disalin ke clipboard.', 'info');
+                    } else {
+                      onNotify?.('Salin otomatis diblokir browser. Blok perintah lalu tekan Ctrl+C.', 'error');
+                    }
                   }}
-                  className="w-full py-2 px-3 rounded-lg border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-white dark:hover:bg-slate-800 transition-colors"
+                  className="w-full sm:w-fit py-2 px-4 rounded-lg border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 >
-                  {copiedTarget === target.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedTarget === target.id ? 'Perintah Disalin' : 'Salin Perintah Build'}</span>
+                  {copiedTarget === target.id ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedTarget === target.id ? 'Perintah Disalin' : 'Salin Perintah Build Android (.APK)'}</span>
                 </button>
               </div>
             ))}
           </div>
         </section>
+
+        {currentUser.role === 'admin' && (
+          <GitHubIntegrationCard db={db} onRestoreJson={onRestoreJson} />
+        )}
 
         {/* About App */}
         <section className="glass-surface rounded-2xl p-6 space-y-2 lg:col-span-2">
@@ -480,6 +585,64 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </p>
         </section>
       </div>
+
+      {/* Confirm Clear Subjects Modal */}
+      {confirmClearSubjects && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-surface max-w-md w-full rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Kosongkan Daftar Mata Pelajaran?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Seluruh daftar mata pelajaran sekolah ({db.school.subjects.length} mapel) akan dikosongkan.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmClearSubjects(false)} className="px-4 py-2 rounded-xl border text-sm">
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearSubjects(false);
+                  onUpdateSubjects([]);
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold"
+              >
+                Ya, Kosongkan Mapel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Clear All Database Records Modal */}
+      {confirmClearAllData && onClearAllData && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-surface max-w-md w-full rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-red-600 dark:text-red-400">
+              Kosongkan Seluruh Data Sekolah?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Seluruh data guru, kelas, wali kelas, siswa, absensi, nilai, perangkat ajar, mata pelajaran, notifikasi, dan riwayat aktivitas akan dikosongkan. Akun aktif Anda (<span className="font-semibold">{currentUser.fullName}</span>) tetap dipertahankan.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmClearAllData(false)} className="px-4 py-2 rounded-xl border text-sm">
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearAllData(false);
+                  onClearAllData();
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold"
+              >
+                Ya, Kosongkan Semua Data
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

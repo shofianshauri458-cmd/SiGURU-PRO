@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRightLeft, Search, UserMinus, UserPlus } from 'lucide-react';
+import { ArrowRightLeft, Search, Trash2, UserMinus, UserPlus } from 'lucide-react';
 import type { SchoolClass, Student } from '../types';
 import { formatCombinedNisNisn, generateInternalId } from '../utils/calculations';
 
@@ -8,6 +8,7 @@ interface ClassRosterViewProps {
   students: Student[];
   canEdit: boolean;
   onUpdateStudent: (student: Student) => void;
+  onClearClassRoster?: (classId: string) => void;
 }
 
 export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
@@ -15,10 +16,12 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
   students,
   canEdit,
   onUpdateStudent,
+  onClearClassRoster,
 }) => {
   const [selectedClassId, setSelectedClassId] = useState(classes[0]?.id ?? '');
   const [search, setSearch] = useState('');
   const [studentToAdd, setStudentToAdd] = useState('');
+  const [confirmClearRoster, setConfirmClearRoster] = useState(false);
 
   useEffect(() => {
     if (classes.length === 0) {
@@ -90,13 +93,25 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-          Data Siswa Per Kelas
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-300">
-          Lihat komposisi Laki-laki & Perempuan per rombel, tambahkan atau keluarkan siswa dari kelas tanpa menghapus riwayat akademiknya.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+            Data Siswa Per Kelas
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Lihat komposisi Laki-laki & Perempuan per rombel, tambahkan atau keluarkan siswa dari kelas tanpa menghapus riwayat akademiknya.
+          </p>
+        </div>
+        {canEdit && onClearClassRoster && selectedClass && roster.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setConfirmClearRoster(true)}
+            className="px-4 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-2 self-start cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>Kosongkan Rombel</span>
+          </button>
+        )}
       </div>
 
       <div className="glass-surface rounded-2xl p-4 grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
@@ -261,6 +276,34 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
           </table>
         </div>
       </div>
+
+      {confirmClearRoster && onClearClassRoster && selectedClass && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-surface max-w-md w-full rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Kosongkan Rombel {selectedClass.name}?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Seluruh siswa di kelas {selectedClass.name} ({students.filter((s) => s.classId === selectedClass.id).length} siswa) akan dikeluarkan dari rombel ini tanpa menghapus data induk atau riwayat akademiknya.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmClearRoster(false)} className="px-4 py-2 rounded-xl border text-sm">
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearRoster(false);
+                  onClearClassRoster(selectedClass.id);
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold"
+              >
+                Ya, Kosongkan Rombel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

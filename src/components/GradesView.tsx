@@ -34,7 +34,6 @@ interface ScoreDraft {
   nh1: string;
   nh2: string;
   nh3: string;
-  nh4: string;
   pts: string;
   pas: string;
 }
@@ -137,7 +136,6 @@ export const GradesView: React.FC<GradesViewProps> = ({
         nh1: rec?.nh1 !== null && rec?.nh1 !== undefined ? String(rec.nh1) : '',
         nh2: rec?.nh2 !== null && rec?.nh2 !== undefined ? String(rec.nh2) : '',
         nh3: rec?.nh3 !== null && rec?.nh3 !== undefined ? String(rec.nh3) : '',
-        nh4: rec?.nh4 !== null && rec?.nh4 !== undefined ? String(rec.nh4) : '',
         pts: rec?.pts !== null && rec?.pts !== undefined ? String(rec.pts) : '',
         pas: rec?.pas !== null && rec?.pas !== undefined ? String(rec.pas) : '',
       };
@@ -148,18 +146,17 @@ export const GradesView: React.FC<GradesViewProps> = ({
 
   const liveComputedRows = useMemo(() => {
     return classStudents.map((st) => {
-      const d = drafts[st.id] ?? { nh1: '', nh2: '', nh3: '', nh4: '', pts: '', pas: '' };
+      const d = drafts[st.id] ?? { nh1: '', nh2: '', nh3: '', pts: '', pas: '' };
       const nh1 = validateScoreInput(d.nh1).parsed;
       const nh2 = validateScoreInput(d.nh2).parsed;
       const nh3 = validateScoreInput(d.nh3).parsed;
-      const nh4 = validateScoreInput(d.nh4).parsed;
       const pts = validateScoreInput(d.pts).parsed;
       const pas = validateScoreInput(d.pas).parsed;
       const calc = computeFinalScoreAndPredicate(
-        { nh1, nh2, nh3, nh4, pts, pas },
+        { nh1, nh2, nh3, pts, pas },
         school.gradingFormula
       );
-      return { student: st, d, parsed: { nh1, nh2, nh3, nh4, pts, pas }, calc };
+      return { student: st, d, parsed: { nh1, nh2, nh3, pts, pas }, calc };
     });
   }, [classStudents, drafts, school.gradingFormula]);
 
@@ -187,7 +184,7 @@ export const GradesView: React.FC<GradesViewProps> = ({
   const handleScoreChange = (studentId: string, field: keyof ScoreDraft, val: string) => {
     setDrafts((prev) => ({
       ...prev,
-      [studentId]: { ...(prev[studentId] ?? { nh1: '', nh2: '', nh3: '', nh4: '', pts: '', pas: '' }), [field]: val },
+      [studentId]: { ...(prev[studentId] ?? { nh1: '', nh2: '', nh3: '', pts: '', pas: '' }), [field]: val },
     }));
   };
 
@@ -199,7 +196,7 @@ export const GradesView: React.FC<GradesViewProps> = ({
     for (const st of classStudents) {
       const d = drafts[st.id];
       if (!d) continue;
-      for (const field of ['nh1', 'nh2', 'nh3', 'nh4', 'pts', 'pas'] as const) {
+      for (const field of ['nh1', 'nh2', 'nh3', 'pts', 'pas'] as const) {
         const res = validateScoreInput(d[field]);
         if (!res.valid) {
           setValidationError(`Nilai ${field.toUpperCase()} untuk ${st.fullName} tidak valid: ${res.error}`);
@@ -224,7 +221,6 @@ export const GradesView: React.FC<GradesViewProps> = ({
         nh1: row.parsed.nh1,
         nh2: row.parsed.nh2,
         nh3: row.parsed.nh3,
-        nh4: row.parsed.nh4,
         pts: row.parsed.pts,
         pas: row.parsed.pas,
         finalScore: row.calc.finalScore,
@@ -256,14 +252,13 @@ export const GradesView: React.FC<GradesViewProps> = ({
       school,
       title: `DAFTAR NILAI ${selectedSubject.toUpperCase()} — KELAS ${clsName}`,
       subtitle: `Tahun Pelajaran ${school.activeYear} · Semester ${school.activeSemester} · KKM ${school.gradingFormula.kkm}`,
-      headers: ['No', 'Nama Siswa', 'NH1', 'NH2', 'NH3', 'NH4', 'PTS', 'PAS', 'Akhir', 'Pred', 'Ket'],
+      headers: ['No', 'Nama Siswa', 'NH1', 'NH2', 'NH3', 'PTS', 'PAS', 'Akhir', 'Pred', 'Ket'],
       rows: liveComputedRows.map((r, i) => [
         i + 1,
         r.student.fullName,
         r.parsed.nh1 ?? '-',
         r.parsed.nh2 ?? '-',
         r.parsed.nh3 ?? '-',
-        r.parsed.nh4 ?? '-',
         r.parsed.pts ?? '-',
         r.parsed.pas ?? '-',
         r.calc.finalScore,
@@ -353,9 +348,14 @@ export const GradesView: React.FC<GradesViewProps> = ({
             </div>
             <div>
               <label htmlFor="f-mode" className="block text-xs font-semibold mb-1">Rata-rata Harian</label>
-              <select id="f-mode" value={formulaDraft.dailyMode} onChange={(e) => setFormulaDraft({ ...formulaDraft, dailyMode: e.target.value as 'entered' | 'all4' })} className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border text-sm">
+              <select
+                id="f-mode"
+                value={formulaDraft.dailyMode === 'all4' ? 'all3' : formulaDraft.dailyMode}
+                onChange={(e) => setFormulaDraft({ ...formulaDraft, dailyMode: e.target.value as 'entered' | 'all3' })}
+                className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border text-sm"
+              >
                 <option value="entered">Hanya nilai yang diisi</option>
-                <option value="all4">Bagi 4 (NH1–NH4)</option>
+                <option value="all3">Bagi 3 (NH1–NH3)</option>
               </select>
             </div>
             <div>
@@ -383,9 +383,13 @@ export const GradesView: React.FC<GradesViewProps> = ({
         <div>
           <label htmlFor="g-class" className="block text-xs font-semibold mb-1">Kelas</label>
           <select id="g-class" value={selectedClassId} onChange={(e) => setSelectedClassId(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm">
-            {allowedClasses.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
+            {allowedClasses.length === 0 ? (
+              <option value="">-- Belum ada kelas --</option>
+            ) : (
+              allowedClasses.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))
+            )}
           </select>
         </div>
         <div>
@@ -450,7 +454,6 @@ export const GradesView: React.FC<GradesViewProps> = ({
                 <th className="px-2 py-3.5 font-semibold text-center">NH 1</th>
                 <th className="px-2 py-3.5 font-semibold text-center">NH 2</th>
                 <th className="px-2 py-3.5 font-semibold text-center">NH 3</th>
-                <th className="px-2 py-3.5 font-semibold text-center">NH 4</th>
                 <th className="px-2 py-3.5 font-semibold text-center">PTS</th>
                 <th className="px-2 py-3.5 font-semibold text-center">PAS</th>
                 <th className="px-4 py-3.5 font-semibold text-right">Nilai Akhir</th>
@@ -459,37 +462,45 @@ export const GradesView: React.FC<GradesViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/60 dark:divide-slate-700/50">
-              {liveComputedRows.map(({ student, d, calc }) => (
-                <tr key={student.id}>
-                  <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-white min-w-[180px]">
-                    {student.fullName}
-                  </td>
-                  {(['nh1', 'nh2', 'nh3', 'nh4', 'pts', 'pas'] as const).map((field) => (
-                    <td key={field} className="px-1.5 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        aria-label={`${field.toUpperCase()} ${student.fullName}`}
-                        value={d[field]}
-                        onChange={(e) => handleScoreChange(student.id, field, e.target.value)}
-                        className="w-16 px-2 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-center font-mono text-xs tabular-nums"
-                      />
-                    </td>
-                  ))}
-                  <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900 dark:text-white tabular-nums">
-                    {calc.finalScore}
-                  </td>
-                  <td className="px-3 py-2.5 text-center font-mono font-bold text-blue-700 dark:text-blue-300">
-                    {calc.predicate}
-                  </td>
-                  <td className="px-4 py-2.5 text-xs font-semibold">
-                    <span className={calc.passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
-                      {calc.passed ? 'Tuntas' : 'Belum Tuntas'}
-                    </span>
+              {liveComputedRows.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-5 py-8 text-center text-slate-500 dark:text-slate-400">
+                    Belum ada siswa aktif di kelas ini. Tambahkan siswa atau pilih kelas yang memiliki siswa aktif.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                liveComputedRows.map(({ student, d, calc }) => (
+                  <tr key={student.id}>
+                    <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-white min-w-[180px]">
+                      {student.fullName}
+                    </td>
+                    {(['nh1', 'nh2', 'nh3', 'pts', 'pas'] as const).map((field) => (
+                      <td key={field} className="px-1.5 py-2">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          aria-label={`${field.toUpperCase()} ${student.fullName}`}
+                          value={d[field]}
+                          onChange={(e) => handleScoreChange(student.id, field, e.target.value)}
+                          className="w-16 px-2 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-center font-mono text-xs tabular-nums"
+                        />
+                      </td>
+                    ))}
+                    <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                      {calc.finalScore}
+                    </td>
+                    <td className="px-3 py-2.5 text-center font-mono font-bold text-blue-700 dark:text-blue-300">
+                      {calc.predicate}
+                    </td>
+                    <td className="px-4 py-2.5 text-xs font-semibold">
+                      <span className={calc.passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
+                        {calc.passed ? 'Tuntas' : 'Belum Tuntas'}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

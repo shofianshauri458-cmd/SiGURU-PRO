@@ -1,48 +1,79 @@
-# Panduan Build Aplikasi Multi-Platform (Laptop .EXE, Android .APK, iPhone iOS)
+# Panduan Distribusi & Pengujian Dua Varian Android (.APK)
 
-Aplikasi **GURU ADMIN PRO** kini mendukung dua jalur pemasangan:
+Proyek **GURU ADMIN PRO** kini mendukung **2 varian aplikasi** dalam satu basis kode menggunakan **Kotlin + Gradle Kotlin DSL (`productFlavors`)**:
 
-## 1. Instalasi Langsung (PWA Cross-Platform — Aktif Sekarang)
-Tanpa kompilasi tambahan, aplikasi sudah dilengkapi Web App Manifest, Service Worker offline, dan ikon standar di `public/`:
-- **Laptop (Windows / macOS)**: Buka di Chrome atau Edge -> klik tombol **Install App** di header aplikasi (atau ikon instal di address bar) untuk memasang sebagai aplikasi desktop mandiri.
-- **Android**: Buka di Chrome -> klik **Install App** (atau menu Chrome -> *Tambahkan ke layar utama*).
-- **iPhone / iPad (iOS)**: Buka di Safari -> klik tombol **Install iOS** (atau ikon *Share* -> *Tambah ke Layar Utama*).
+| Varian | Nama Aplikasi | Application ID | Target Pengguna | Database |
+| :--- | :--- | :--- | :--- | :--- |
+| **USER (`user`)** | `GURU ADMIN PRO` | `id.sch.guruadminpro.app` | Admin & Guru Sekolah | **Produksi Sekolah** (`ai-studio-remix...` + `guru_admin_pro_db_v1`) |
+| **DEVELOPER (`dev`)** | `GURU ADMIN PRO DEV` | `id.sch.guruadminpro.dev` | Pengembang / QA | **Terisolasi** (Sandbox `guru_admin_pro_dev_db_v1` atau `VITE_DEV_FIRESTORE_DB_ID` terpisah; **DB produksi diblokir**) |
 
 ---
 
-## 2. Build Binary Native (.EXE, .APK, iOS .IPA)
+## 1. Menyiapkan Keystore Permanen & Android Developer Console
 
-### A. Laptop Windows (`.exe` via Electron)
-Konfigurasi siap di `electron/main.cjs`, `electron/preload.cjs`, `electron-builder.json`, dan `build/icon.ico`:
-```bash
-npm install
-npm run build
-npm install --no-save electron electron-builder
-npx electron-builder --config electron-builder.json --win
-```
-Hasil installer & portable `.exe` berada di folder `release/`.
+1. Buka aplikasi **GURU ADMIN PRO** → **Pengaturan** → **Integrasi GitHub & Keystore Permanen**.
+2. Hubungkan akun GitHub dan pilih repositori target.
+3. Klik **Buat & Simpan Keystore Permanen ke GitHub** agar GitHub Actions Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) tersimpan aman.
+4. Daftarkan package **`id.sch.guruadminpro.app`** dan **SHA-256 Certificate Fingerprint** di **Android Developer Console**.
+5. Jika diminta verifikasi kepemilikan (`adi-registration.properties`), tempelkan isinya pada panel Integrasi GitHub lalu simpan.
+6. Varian `user` (`GURU-ADMIN-PRO.apk`) sudah dikeraskan keamanannya (`isDebuggable = false`, `android:allowBackup = false`, `android:usesCleartextTraffic = false`, `@xml/network_security_config`, tanpa API debugging WebView). Jika HP tetap menampilkan *"Aplikasi terdeteksi tidak aman"* saat instal manual (sideload) sebelum verifikasi Google Play Protect/ADI selesai, pastikan bukan memakai keystore sementara, pilih **Detail selengkapnya → Tetap instal** pada Play Protect, dan matikan sementara **Pemblokir Otomatis (Auto Blocker)** pada perangkat Samsung.
 
-### B. Android (`.apk` / `.aab` via Capacitor)
-Konfigurasi siap di `capacitor.config.json`:
-```bash
-npm install
-npm run build
-npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
-npx cap add android
-npx cap sync android
-cd android && ./gradlew assembleDebug
-```
-File APK tersedia di `android/app/build/outputs/apk/debug/app-debug.apk`.
+---
 
-### C. iPhone / iPad (`iOS` via Capacitor + Xcode di macOS)
-```bash
-npm install
-npm run build
-npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
-npx cap add ios
-npx cap sync ios
-npx cap open ios
-```
-Lalu lakukan *Archive / Distribute App* di Xcode (memerlukan macOS dan Apple Developer signing).
+## 2. Membangun di Android Studio (Kotlin & Gradle Kotlin DSL)
 
-Anda juga dapat menjalankan workflow otomatis multi-OS melalui GitHub Actions pada `.github/workflows/build-native-apps.yml`.
+1. Sinkronkan web bundle sesuai varian yang ingin diuji:
+   - Untuk **USER VERSION**:
+     ```bash
+     npm run build:user
+     npx cap sync android
+     npm run android:configure
+     ```
+   - Untuk **DEVELOPER VERSION**:
+     ```bash
+     npm run build:dev
+     npx cap sync android
+     npm run android:configure
+     ```
+2. Buka folder `android/` di **Android Studio**:
+   - Buka panel **Build Variants** (sisi kiri bawah Android Studio).
+   - Pilih `userDebug` / `userRelease` untuk menguji **GURU ADMIN PRO**, atau `devDebug` / `devRelease` untuk menguji **GURU ADMIN PRO DEV**.
+   - Jalankan ke perangkat/emulator atau via terminal:
+     ```bash
+     cd android
+     ./gradlew assembleUserRelease
+     ./gradlew assembleDevRelease
+     ```
+
+---
+
+## 3. Build Otomatis via GitHub Actions
+
+Workflow `.github/workflows/build-native-apps.yml` otomatis menghasilkan dua file APK bertanda tangan keystore permanen:
+- `release-apk/GURU-ADMIN-PRO.apk` (`user` — produksi untuk guru & admin)
+- `release-apk/GURU-ADMIN-PRO-DEV.apk` (`dev` — diagnostik untuk pengembang)
+
+Keduanya memakai `applicationId` dan `FileProvider` berbeda sehingga **bisa dipasang berdampingan** di satu HP Android yang sama.
+
+---
+
+## 4. Panduan Pengujian Masing-Masing Varian
+
+### A. Pengujian USER VERSION (`GURU ADMIN PRO`)
+1. Pasang `GURU-ADMIN-PRO.apk` atau jalankan `userRelease` di Android Studio.
+2. Periksa launcher HP: nama aplikasi tampil **`GURU ADMIN PRO`** dengan package **`id.sch.guruadminpro.app`**.
+3. Login sebagai Admin/Guru sekolah dan pastikan:
+   - Seluruh menu sekolah berjalan normal (Absensi, Penilaian, Perangkat Ajar, Laporan, Master Data Sheets).
+   - **Tidak ada** menu **Developer Tools** di sidebar maupun menu mobile.
+   - **Tidak ada** debug log atau WebView remote debugging (`chrome://inspect` tidak menampilkan WebView produksi).
+   - Akses ke `/api/dev/health` ditolak backend (`HTTP 403`).
+
+### B. Pengujian DEVELOPER VERSION (`GURU ADMIN PRO DEV`)
+1. Pasang `GURU-ADMIN-PRO-DEV.apk` (dapat dipasang bersamaan dengan versi User).
+2. Periksa launcher HP: nama aplikasi tampil **`GURU ADMIN PRO DEV`** dengan package **`id.sch.guruadminpro.dev`**.
+3. Login di versi DEV lalu buka menu **Developer Tools**:
+   - **Informasi Versi & Varian**: pastikan `flavor = dev`, `applicationId = id.sch.guruadminpro.dev`, dan informasi versi dari `AppFlavorPlugin.kt` cocok.
+   - **Koneksi Server Backend**: klik **Uji Koneksi Server** dan pastikan status `OK` dengan latensi ms tampil tanpa secret/password.
+   - **Status Database Uji**: pastikan status menunjukkan **DB Produksi: Diblokir Aman** dan storage memakai `guru_admin_pro_dev_db_v1`.
+   - **Uji Isolasi**: ubah data atau tekan **Reset Database Uji** di varian DEV, lalu buka varian USER — pastikan data sekolah produksi tidak berubah sedikit pun.
+   - **Uji Redaksi Log**: klik **Uji Redaksi Log** dan pastikan token, email, serta password otomatis berubah menjadi `[REDACTED]`.

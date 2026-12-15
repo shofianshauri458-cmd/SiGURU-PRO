@@ -26,21 +26,53 @@ const sessions = (globalStore.__oauthSessions ??= new Map());
 export const STATE_COOKIE_NAME = 'oauth_state_nonce';
 export const SESSION_COOKIE_NAME = 'oauth_session';
 
-export function getAppUrl(): string {
-  const raw = process.env['APP_URL'] || 'http://localhost:3000';
-  return raw.replace(/\/+$/, '');
+export function isValidHttpUrl(raw: string | undefined): raw is string {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === 'MY_APP_URL') return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
-export function getExpectedOrigin(): string {
-  return new URL(getAppUrl()).origin;
+export function getAppUrl(fallbackUrl?: string): string {
+  const envRaw = process.env['APP_URL'];
+  if (isValidHttpUrl(envRaw)) {
+    return new URL(envRaw.trim()).origin;
+  }
+  if (isValidHttpUrl(fallbackUrl)) {
+    return new URL(fallbackUrl.trim()).origin;
+  }
+  return 'http://localhost:3000';
 }
 
-export function isAllowedRequestOrigin(originHeader: string | undefined): boolean {
-  return Boolean(originHeader && originHeader === getExpectedOrigin());
+export function getExpectedOrigin(fallbackUrl?: string): string {
+  return new URL(getAppUrl(fallbackUrl)).origin;
 }
 
-export function getRedirectUri(callbackPath = '/auth/callback'): string {
-  return `${getAppUrl()}${callbackPath}`;
+export function isAllowedRequestOrigin(
+  originHeader: string | undefined,
+  fallbackOrigin?: string,
+): boolean {
+  if (!originHeader) return false;
+  if (originHeader === getExpectedOrigin()) return true;
+  if (isValidHttpUrl(fallbackOrigin) && originHeader === new URL(fallbackOrigin).origin) {
+    return true;
+  }
+  return false;
+}
+
+export function getRedirectUri(
+  callbackPath = '/auth/callback',
+  fallbackUrl?: string,
+): string {
+  const normalizedPath = callbackPath.startsWith('/')
+    ? callbackPath
+    : `/${callbackPath}`;
+  return new URL(normalizedPath, getAppUrl(fallbackUrl)).toString();
 }
 
 function sha256Hex(value: string): string {

@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, LogIn, Mail, Moon, ShieldCheck, Sun, UserPlus } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Download, Eye, EyeOff, KeyRound, Lock, LogIn, Mail, Moon, Share2, ShieldCheck, Sun, UserPlus } from 'lucide-react';
 import type { AppDatabase, AppThemeId, UserAccount } from '../types';
 import { DEFAULT_GURU_PERMISSIONS, findUserByIdentifier, generateSalt, hashPassword, verifyUserPassword } from '../utils/auth';
 import { generateInternalId } from '../utils/calculations';
+import { copyTextToClipboard } from '../utils/clipboard';
+import { tryParseJsonResponse } from '../utils/http';
 import { APP_THEMES } from '../utils/themes';
+import { APP_VARIANT } from '../config/appVariant';
 import { signInWithGoogleFirebase } from '../lib/firebase';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -49,6 +52,54 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   // Forgot password state
   const [forgotIdentifier, setForgotIdentifier] = useState('');
   const [forgotNewPassword, setForgotNewPassword] = useState('');
+
+  // Public mobile distribution state
+  const [publicApkUrl, setPublicApkUrl] = useState<string | null>(null);
+  const [publicCertSha256, setPublicCertSha256] = useState<string | null>(null);
+  const [sharedCopied, setSharedCopied] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/public/distribution', { cache: 'no-store' })
+      .then((r) =>
+        tryParseJsonResponse<{
+          effectiveDownloadUrl?: string | null;
+          sha256Fingerprint?: string | null;
+        }>(r),
+      )
+      .then((data) => {
+        if (!active || !data) return;
+        setPublicApkUrl(data.effectiveDownloadUrl || null);
+        setPublicCertSha256(data.sha256Fingerprint || null);
+      })
+      .catch(() => {
+        // Ignore offline errors
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleShareAppLink = async () => {
+    const shareUrl = typeof window !== 'undefined' ? window.location.origin : '/';
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'GURU ADMIN PRO',
+          text: 'Pasang aplikasi GURU ADMIN PRO di HP Anda:',
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // Fallback to copy
+      }
+    }
+    const ok = await copyTextToClipboard(shareUrl);
+    if (ok) {
+      setSharedCopied(true);
+      setTimeout(() => setSharedCopied(false), 2000);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -229,15 +280,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     <div className="min-h-screen flex flex-col justify-between p-4 sm:p-8">
       <div className="max-w-6xl w-full mx-auto flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <img
-            src={db.school.logoUrl}
-            alt={`Logo ${db.school.name}`}
-            referrerPolicy="no-referrer"
-            className="w-10 h-10 rounded-xl object-cover bg-white border border-white/60 shadow-sm"
-          />
+          {db.school.logoUrl && (
+            <img
+              src={db.school.logoUrl}
+              alt={`Logo ${db.school.name || 'Sekolah'}`}
+              referrerPolicy="no-referrer"
+              className="w-10 h-10 rounded-xl object-cover bg-white border border-white/60 shadow-sm"
+            />
+          )}
           <div>
             <span className="font-display font-bold text-lg text-slate-900 dark:text-white tracking-tight">
-              GURU ADMIN PRO
+              {APP_VARIANT.appName}
             </span>
           </div>
         </div>
@@ -260,6 +313,25 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             ))}
           </div>
           <PWAInstallButton compact />
+          {publicApkUrl && (
+            <a
+              href={publicApkUrl}
+              title={publicCertSha256 ? `Unduh APK Resmi (SHA-256: ${publicCertSha256})` : 'Unduh APK Android Resmi'}
+              className="glass-surface px-3 py-2 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 hover:bg-white/90 dark:hover:bg-slate-800/80 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Unduh APK</span>
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={handleShareAppLink}
+            aria-label="Bagikan link aplikasi ke HP lain"
+            className="glass-surface px-3 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5 hover:bg-white/90 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
+          >
+            {sharedCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5 theme-accent-text" />}
+            <span className="hidden sm:inline">{sharedCopied ? 'Link Disalin' : 'Bagikan'}</span>
+          </button>
           <button
             type="button"
             onClick={onToggleTheme}
@@ -276,18 +348,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <section className="lg:col-span-5 glass-surface rounded-3xl p-8 flex flex-col justify-between">
           <div className="space-y-6">
             <div className="flex items-center gap-4">
-              <img
-                src={db.school.logoUrl}
-                alt={`Logo ${db.school.name}`}
-                referrerPolicy="no-referrer"
-                className="w-16 h-16 rounded-2xl object-cover bg-white p-1 border border-blue-100 dark:border-slate-700 shadow-sm"
-              />
+              {db.school.logoUrl && (
+                <img
+                  src={db.school.logoUrl}
+                  alt={`Logo ${db.school.name || 'Sekolah'}`}
+                  referrerPolicy="no-referrer"
+                  className="w-16 h-16 rounded-2xl object-cover bg-white p-1 border border-blue-100 dark:border-slate-700 shadow-sm"
+                />
+              )}
               <div>
                 <p className="text-xs font-medium text-blue-700 dark:text-blue-300">
-                  {db.school.level} · {db.school.status} · NPSN {db.school.npsn}
+                  {db.school.level || 'SMA'} · {db.school.status} · NPSN {db.school.npsn || '-'}
                 </p>
                 <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white leading-tight">
-                  {db.school.name}
+                  {db.school.name || 'Nama Sekolah Belum Diisi'}
                 </h1>
               </div>
             </div>
@@ -476,21 +550,35 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </button>
               </div>
 
-              <div className="pt-2 space-y-2.5">
+              <div className="pt-2 space-y-3">
+                <button
+                  type="button"
+                  onClick={handleGoogleLogin}
+                  disabled={busy}
+                  className="w-full py-3 px-4 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-900 dark:text-white border border-slate-300/80 dark:border-slate-700 text-sm font-bold flex items-center justify-center gap-3 transition-shadow shadow-sm cursor-pointer"
+                >
+                  <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
+                    <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.13 0-5.78-2.11-6.73-4.96H1.15v3.14C3.15 21.32 7.23 24 12 24z"/>
+                    <path fill="#FBBC05" d="M5.27 14.24c-.25-.72-.38-1.49-.38-2.24s.13-1.52.38-2.24V6.62H1.15C.42 8.12 0 9.8 0 12s.42 3.88 1.15 5.38l4.12-3.14z"/>
+                    <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.23 0 3.15 2.68 1.15 6.62l4.12 3.14c.95-2.85 3.6-4.96 6.73-4.96z"/>
+                  </svg>
+                  <span>Masuk dengan Google (Akun Guru / Admin)</span>
+                </button>
+
+                <div className="relative flex py-1 items-center">
+                  <div className="flex-grow border-t border-slate-300 dark:border-slate-700"></div>
+                  <span className="flex-shrink mx-4 text-xs text-slate-500 dark:text-slate-400 font-medium">atau dengan password</span>
+                  <div className="flex-grow border-t border-slate-300 dark:border-slate-700"></div>
+                </div>
+
                 <button
                   type="submit"
                   disabled={busy}
                   className="btn-theme-primary w-full py-2.5 px-4 rounded-xl disabled:opacity-60 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <LogIn className="w-4 h-4" />
-                  <span>{busy ? 'Memverifikasi...' : 'Masuk Sekarang'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleGoogleLogin}
-                  className="w-full py-2.5 px-4 rounded-xl bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-300/70 dark:border-slate-700 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
-                >
-                  <span>Masuk dengan Google (Firebase Cloud)</span>
+                  <span>{busy ? 'Memverifikasi...' : 'Masuk dengan Password'}</span>
                 </button>
               </div>
             </form>
@@ -661,7 +749,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       </main>
 
       <footer className="max-w-6xl w-full mx-auto text-center text-xs text-slate-500 dark:text-slate-400">
-        GURU ADMIN PRO · {db.school.name} · Tahun Pelajaran {db.school.activeYear}
+        GURU ADMIN PRO · {db.school.name || 'Nama Sekolah Belum Diisi'} · Tahun Pelajaran {db.school.activeYear}
       </footer>
     </div>
   );

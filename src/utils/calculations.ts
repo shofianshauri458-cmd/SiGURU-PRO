@@ -57,13 +57,13 @@ export function validateScoreInput(value: unknown): { valid: boolean; parsed: nu
 }
 
 export function computeDailyAverage(
-  scores: { nh1: number | null; nh2: number | null; nh3: number | null; nh4: number | null },
-  mode: 'entered' | 'all4'
+  scores: { nh1: number | null; nh2: number | null; nh3: number | null; nh4?: number | null },
+  mode: 'entered' | 'all3' | 'all4'
 ): number {
-  const list = [scores.nh1, scores.nh2, scores.nh3, scores.nh4];
-  if (mode === 'all4') {
+  const list = [scores.nh1, scores.nh2, scores.nh3];
+  if (mode === 'all3' || mode === 'all4') {
     const sum = list.reduce<number>((acc, val) => acc + (val ?? 0), 0);
-    return sum / 4;
+    return sum / 3;
   }
   const entered = list.filter((v): v is number => v !== null && !Number.isNaN(v));
   if (entered.length === 0) return 0;
@@ -75,7 +75,7 @@ export function computeFinalScoreAndPredicate(
     nh1: number | null;
     nh2: number | null;
     nh3: number | null;
-    nh4: number | null;
+    nh4?: number | null;
     pts: number | null;
     pas: number | null;
   },
@@ -149,14 +149,109 @@ export function computeGradeStats(records: GradeRecord[]): GradeSummaryStats {
   };
 }
 
+export interface OverallGradeReportRow {
+  studentId: string;
+  studentName: string;
+  h1: number | '-';
+  h2: number | '-';
+  h3: number | '-';
+  pts: number | '-';
+  pas: number | '-';
+  finalScore: number | '-';
+  ranking: number | '-';
+  predicate: 'A' | 'B' | 'C' | 'D' | '-';
+  remark: 'Tuntas' | 'Belum Tuntas' | '-';
+}
+
+export function buildOverallGradeReportRows(params: {
+  students: Student[];
+  grades: GradeRecord[];
+  subject: string;
+  academicYear?: string;
+  semester?: SemesterType;
+}): OverallGradeReportRow[] {
+  const { students, grades, subject, academicYear, semester } = params;
+  const studentMap = new Map<string, GradeRecord>();
+
+  for (const g of grades) {
+    if (g.subject !== subject) continue;
+    if (academicYear && g.academicYear !== academicYear) continue;
+    if (semester && g.semester !== semester) continue;
+    studentMap.set(g.studentId, g);
+  }
+
+  const entries = students.map((student) => {
+    const rec = studentMap.get(student.id);
+    const scored = Boolean(rec && hasAnyGradeScore(rec));
+    const pasNumeric = scored && rec && rec.pas !== null && rec.pas !== undefined ? rec.pas : -Infinity;
+    const ptsNumeric = scored && rec && rec.pts !== null && rec.pts !== undefined ? rec.pts : -Infinity;
+    const dailySum = scored && rec
+      ? (rec.nh1 ?? 0) + (rec.nh2 ?? 0) + (rec.nh3 ?? 0)
+      : -Infinity;
+    return {
+      studentId: student.id,
+      studentName: student.fullName,
+      scored,
+      numericScore: scored && rec ? rec.finalScore : -Infinity,
+      pasNumeric,
+      ptsNumeric,
+      dailySum,
+      h1: scored && rec && rec.nh1 !== null && rec.nh1 !== undefined ? rec.nh1 : ('-' as const),
+      h2: scored && rec && rec.nh2 !== null && rec.nh2 !== undefined ? rec.nh2 : ('-' as const),
+      h3: scored && rec && rec.nh3 !== null && rec.nh3 !== undefined ? rec.nh3 : ('-' as const),
+      pts: scored && rec && rec.pts !== null && rec.pts !== undefined ? rec.pts : ('-' as const),
+      pas: scored && rec && rec.pas !== null && rec.pas !== undefined ? rec.pas : ('-' as const),
+      finalScore: scored && rec ? rec.finalScore : ('-' as const),
+      predicate: scored && rec ? rec.predicate : ('-' as const),
+      remark: scored && rec ? (rec.passed ? ('Tuntas' as const) : ('Belum Tuntas' as const)) : ('-' as const),
+    };
+  });
+
+  entries.sort((a, b) => {
+    if (a.scored !== b.scored) return a.scored ? -1 : 1;
+    if (a.scored && b.scored) {
+      if (b.numericScore !== a.numericScore) return b.numericScore - a.numericScore;
+      if (b.pasNumeric !== a.pasNumeric) return b.pasNumeric - a.pasNumeric;
+      if (b.ptsNumeric !== a.ptsNumeric) return b.ptsNumeric - a.ptsNumeric;
+      if (b.dailySum !== a.dailySum) return b.dailySum - a.dailySum;
+    }
+    const nameCmp = a.studentName.localeCompare(b.studentName, 'id');
+    if (nameCmp !== 0) return nameCmp;
+    return a.studentId.localeCompare(b.studentId);
+  });
+
+  let scoredIndex = 0;
+
+  return entries.map((item) => {
+    let ranking: number | '-' = '-';
+    if (item.scored && typeof item.finalScore === 'number') {
+      scoredIndex += 1;
+      ranking = scoredIndex;
+    }
+
+    return {
+      studentId: item.studentId,
+      studentName: item.studentName,
+      h1: item.h1,
+      h2: item.h2,
+      h3: item.h3,
+      pts: item.pts,
+      pas: item.pas,
+      finalScore: item.finalScore,
+      ranking,
+      predicate: item.predicate,
+      remark: item.remark,
+    };
+  });
+}
+
 export function hasAnyGradeScore(
-  grade: Pick<GradeRecord, 'nh1' | 'nh2' | 'nh3' | 'nh4' | 'pts' | 'pas'>
+  grade: Pick<GradeRecord, 'nh1' | 'nh2' | 'nh3' | 'pts' | 'pas'>
 ): boolean {
   return (
     grade.nh1 !== null ||
     grade.nh2 !== null ||
     grade.nh3 !== null ||
-    grade.nh4 !== null ||
     grade.pts !== null ||
     grade.pas !== null
   );
@@ -284,6 +379,55 @@ export function upsertAttendanceBatch(
   return Array.from(map.values());
 }
 
+export function updateAttendanceRecord(
+  existing: AttendanceRecord[],
+  params: {
+    id: string;
+    date: string;
+    status: AttendanceCode;
+    note: string;
+    recordedBy: string;
+  }
+): AttendanceRecord[] {
+  const target = existing.find((rec) => rec.id === params.id);
+  if (!target) return existing;
+
+  const cleanDate = params.date.trim() || target.date;
+  const nextId = buildAttendanceId(target.studentId, cleanDate);
+  const now = new Date().toISOString();
+  const updated: AttendanceRecord = {
+    ...target,
+    id: nextId,
+    date: cleanDate,
+    status: params.status,
+    note: params.note.trim(),
+    recordedBy: params.recordedBy,
+    version: target.version + 1,
+    updatedAt: now,
+  };
+
+  return existing
+    .filter((rec) => rec.id !== params.id && rec.id !== nextId)
+    .concat(updated);
+}
+
+export function deleteAttendanceRecords(
+  existing: AttendanceRecord[],
+  ids: string[]
+): AttendanceRecord[] {
+  if (ids.length === 0) return existing;
+  const idSet = new Set(ids);
+  return existing.filter((rec) => !idSet.has(rec.id));
+}
+
+export function deleteAttendanceByClassAndDate(
+  existing: AttendanceRecord[],
+  classId: string,
+  date: string
+): AttendanceRecord[] {
+  return existing.filter((rec) => !(rec.classId === classId && rec.date === date));
+}
+
 export function formatCombinedNisNisn(nis?: string, nisn?: string): string {
   const cleanNis = (nis ?? '').trim();
   const cleanNisn = (nisn ?? '').trim();
@@ -372,7 +516,7 @@ export function assignHomeroomTeacher(
   };
 }
 
-export function buildStudentTemplateRow(defaultClassName = 'X Merdeka 1'): Record<string, string | number> {
+export function buildStudentTemplateRow(defaultClassName = 'X.1'): Record<string, string | number> {
   return {
     'NIS/NISN': '',
     'Nama Siswa': 'Contoh Siswa Baru',
@@ -400,6 +544,23 @@ export function buildStudentExportRow(
     Status: student.status,
     'ID Internal': student.id,
   };
+}
+
+export function getNormRowVal(row: Record<string, unknown>, keys: string[]): string {
+  const map = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(row)) {
+    map.set(k.toLowerCase().replace(/[\s_\-/]+/g, '').trim(), v);
+  }
+  for (const key of keys) {
+    const clean = key.toLowerCase().replace(/[\s_\-/]+/g, '').trim();
+    if (map.has(clean)) {
+      const val = map.get(clean);
+      if (val !== undefined && val !== null) {
+        return String(val).trim();
+      }
+    }
+  }
+  return '';
 }
 
 export interface StudentImportValidationResult {
@@ -432,28 +593,21 @@ export function validateStudentImportRows(
 
   rows.forEach((row, index) => {
     const rowNum = index + 2;
-    const fullName = String(
-      row['Nama Siswa'] ??
-        row['nama siswa'] ??
-        row['Nama Lengkap'] ??
-        row['fullName'] ??
-        row['nama'] ??
-        ''
-    ).trim();
-    const combinedRaw = row['NIS/NISN'] ?? row['NIS / NISN'] ?? row['nis/nisn'] ?? row['nisNisn'];
+    const fullName = getNormRowVal(row, ['Nama Siswa', 'Nama Lengkap', 'Nama', 'nama', 'fullname', 'name']);
+    const combinedRaw = getNormRowVal(row, ['NIS/NISN', 'NIS / NISN', 'nis/nisn', 'nisNisn']);
     const parsedIds =
-      combinedRaw !== undefined && combinedRaw !== null && String(combinedRaw).trim() !== ''
-        ? parseCombinedNisNisn(String(combinedRaw))
+      combinedRaw !== ''
+        ? parseCombinedNisNisn(combinedRaw)
         : {
-            nis: String(row['NIS'] ?? row['nis'] ?? '').trim(),
-            nisn: String(row['NISN'] ?? row['nisn'] ?? '').trim(),
+            nis: getNormRowVal(row, ['NIS', 'nis']),
+            nisn: getNormRowVal(row, ['NISN', 'nisn']),
           };
     const { nis, nisn } = parsedIds;
-    const rawGender = String(row['Jenis Kelamin'] ?? row['gender'] ?? 'L').trim().toUpperCase();
+    const rawGender = getNormRowVal(row, ['Jenis Kelamin', 'Gender', 'gender']).toUpperCase();
     const gender: 'L' | 'P' = rawGender.startsWith('P') ? 'P' : 'L';
-    const className = String(row['Kelas'] ?? row['className'] ?? '').trim().toLowerCase();
+    const className = getNormRowVal(row, ['Kelas', 'Class', 'className', 'kelas']).toLowerCase();
     const classId = classByName.get(className) ?? classes[0]?.id ?? '';
-    const statusRaw = String(row['Status'] ?? row['status'] ?? 'Aktif').trim();
+    const statusRaw = getNormRowVal(row, ['Status', 'status']) || 'Aktif';
     const status = (['Aktif', 'Pindah', 'Lulus', 'Nonaktif'].includes(statusRaw)
       ? statusRaw
       : 'Aktif') as Student['status'];
@@ -560,7 +714,7 @@ export function validateClassPayload(input: {
     return {
       valid: false,
       normalizedName: '',
-      error: 'Nama kelas wajib diisi (contoh: Kelas X. 1).',
+      error: 'Nama kelas wajib diisi (contoh: X.1).',
     };
   }
   return { valid: true, normalizedName };
@@ -668,5 +822,415 @@ export function pruneUserAllowedSubjects(users: UserAccount[], validSubjects: st
       },
     };
   });
+}
+
+export interface ClassStudentChartItem {
+  classId: string;
+  className: string;
+  gradeLevel: 'X' | 'XI' | 'XII';
+  capacity: number;
+  activeCount: number;
+  totalCount: number;
+  maleCount: number;
+  femaleCount: number;
+}
+
+export function computeStudentsPerClassChart(
+  students: Student[],
+  classes: SchoolClass[]
+): ClassStudentChartItem[] {
+  const gradeOrder: Record<string, number> = { X: 1, XI: 2, XII: 3 };
+  const sortedClasses = [...classes].sort((a, b) => {
+    const diff = (gradeOrder[a.gradeLevel] ?? 9) - (gradeOrder[b.gradeLevel] ?? 9);
+    if (diff !== 0) return diff;
+    return a.name.localeCompare(b.name, 'id');
+  });
+
+  return sortedClasses.map((cls) => {
+    const classStudents = students.filter((s) => s.classId === cls.id);
+    const activeStudents = classStudents.filter((s) => s.status === 'Aktif');
+    return {
+      classId: cls.id,
+      className: cls.name,
+      gradeLevel: cls.gradeLevel,
+      capacity: cls.capacity,
+      activeCount: activeStudents.length,
+      totalCount: classStudents.length,
+      maleCount: activeStudents.filter((s) => s.gender === 'L').length,
+      femaleCount: activeStudents.filter((s) => s.gender === 'P').length,
+    };
+  });
+}
+
+export type AttendanceChartPeriod = 'daily' | 'weekly' | 'monthly' | 'semester';
+
+export interface AttendanceChartPoint {
+  key: string;
+  label: string;
+  fullLabel: string;
+  presentRate: number;
+  total: number;
+  H: number;
+  S: number;
+  I: number;
+  A: number;
+  T: number;
+}
+
+const SHORT_MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const FULL_MONTHS_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+function getWeekMondayIso(dateIso: string): string {
+  const parts = dateIso.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return dateIso;
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  const day = d.getUTCDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  d.setUTCDate(d.getUTCDate() + diffToMonday);
+  return d.toISOString().slice(0, 10);
+}
+
+export function computeAttendanceChartByPeriod(params: {
+  attendance: AttendanceRecord[];
+  students: Student[];
+  period: AttendanceChartPeriod;
+  classId?: string;
+  academicYear?: string;
+  semester?: string;
+}): AttendanceChartPoint[] {
+  const { attendance, students, period, classId, academicYear, semester } = params;
+  if (students.length === 0) return [];
+  const studentIdSet = new Set(students.map((s) => s.id));
+
+  const filtered = attendance.filter((a) => {
+    if (!studentIdSet.has(a.studentId)) return false;
+    if (classId && classId !== 'ALL' && a.classId !== classId) return false;
+    if (academicYear && academicYear !== 'ALL' && a.academicYear !== academicYear) return false;
+    if (semester && semester !== 'ALL' && a.semester !== semester) return false;
+    return true;
+  });
+
+  if (filtered.length === 0) return [];
+
+  const buckets = new Map<string, { sortKey: string; label: string; fullLabel: string; records: AttendanceRecord[] }>();
+
+  for (const rec of filtered) {
+    let key = rec.date;
+    let sortKey = rec.date;
+    let label = rec.date;
+    let fullLabel = rec.date;
+
+    if (period === 'daily') {
+      const [y, m, d] = rec.date.split('-');
+      label = d && m ? `${d}/${m}` : rec.date;
+      fullLabel = d && m && y ? `${d}/${m}/${y}` : rec.date;
+    } else if (period === 'weekly') {
+      const mondayIso = getWeekMondayIso(rec.date);
+      const [y, m, d] = mondayIso.split('-');
+      const endDate = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d) + 6));
+      const endD = String(endDate.getUTCDate()).padStart(2, '0');
+      const endM = String(endDate.getUTCMonth() + 1).padStart(2, '0');
+      key = mondayIso;
+      sortKey = mondayIso;
+      label = `${d}/${m}`;
+      fullLabel = `Minggu ${d}/${m} – ${endD}/${endM}/${y}`;
+    } else if (period === 'monthly') {
+      const monthKey = rec.date.slice(0, 7); // YYYY-MM
+      const [y, m] = monthKey.split('-');
+      const monthIdx = Math.max(0, Math.min(11, Number(m) - 1));
+      key = monthKey;
+      sortKey = monthKey;
+      label = `${SHORT_MONTHS_ID[monthIdx] ?? m} '${(y ?? '').slice(-2)}`;
+      fullLabel = `${FULL_MONTHS_ID[monthIdx] ?? m} ${y ?? ''}`.trim();
+    } else {
+      const semRank = rec.semester === 'Ganjil' ? '1' : '2';
+      key = `${rec.academicYear}__${rec.semester}`;
+      sortKey = `${rec.academicYear}__${semRank}`;
+      label = `${rec.semester} ${rec.academicYear.split('/')[0] ?? rec.academicYear}`;
+      fullLabel = `Semester ${rec.semester} · TA ${rec.academicYear}`;
+    }
+
+    const bucket = buckets.get(key);
+    if (bucket) {
+      bucket.records.push(rec);
+    } else {
+      buckets.set(key, { sortKey, label, fullLabel, records: [rec] });
+    }
+  }
+
+  const limit = period === 'daily' ? 10 : period === 'weekly' ? 8 : period === 'monthly' ? 12 : 8;
+  return Array.from(buckets.entries())
+    .sort((a, b) => a[1].sortKey.localeCompare(b[1].sortKey))
+    .slice(-limit)
+    .map(([key, bucket]) => {
+      const st = computeAttendanceStats(bucket.records);
+      return {
+        key,
+        label: bucket.label,
+        fullLabel: bucket.fullLabel,
+        presentRate: st.presentRate,
+        total: st.total,
+        H: st.H,
+        S: st.S,
+        I: st.I,
+        A: st.A,
+        T: st.T,
+      };
+    });
+}
+
+export interface GradeAnalyticsSummary {
+  stats: GradeSummaryStats;
+  bySubject: Array<{
+    subject: string;
+    average: number;
+    passRate: number;
+    count: number;
+    dailyAvg: number;
+    ptsAvg: number;
+    pasAvg: number;
+  }>;
+  byClass: Array<{
+    classId: string;
+    className: string;
+    average: number;
+    passRate: number;
+    count: number;
+  }>;
+  predicateDistribution: Array<{
+    predicate: 'A' | 'B' | 'C' | 'D';
+    count: number;
+    percentage: number;
+  }>;
+}
+
+export function computeGradesAnalytics(params: {
+  grades: GradeRecord[];
+  students: Student[];
+  classes: SchoolClass[];
+  classId?: string;
+  subject?: string;
+  academicYear?: string;
+  semester?: string;
+}): GradeAnalyticsSummary {
+  const { grades, students, classes, classId, subject, academicYear, semester } = params;
+  const studentIdSet = new Set(students.map((s) => s.id));
+  const validGrades = students.length
+    ? grades.filter((g) => {
+        if (!studentIdSet.has(g.studentId) || !hasAnyGradeScore(g)) return false;
+        if (classId && classId !== 'ALL' && g.classId !== classId) return false;
+        if (subject && subject !== 'ALL' && g.subject !== subject) return false;
+        if (academicYear && academicYear !== 'ALL' && g.academicYear !== academicYear) return false;
+        if (semester && semester !== 'ALL' && g.semester !== semester) return false;
+        return true;
+      })
+    : [];
+
+  const stats = computeGradeStats(validGrades);
+
+  const subjects = Array.from(new Set(validGrades.map((g) => g.subject)));
+  const bySubject = subjects.map((subj) => {
+    const list = validGrades.filter((g) => g.subject === subj);
+    const st = computeGradeStats(list);
+    const dailyValues = list.map((g) => computeDailyAverage(g, 'entered'));
+    const ptsList = list.map((g) => g.pts).filter((v): v is number => v !== null && !Number.isNaN(v));
+    const pasList = list.map((g) => g.pas).filter((v): v is number => v !== null && !Number.isNaN(v));
+    const avgOf = (arr: number[]) =>
+      arr.length === 0 ? 0 : Math.round((arr.reduce((s, n) => s + n, 0) / arr.length) * 10) / 10;
+
+    return {
+      subject: subj,
+      average: st.average,
+      passRate: st.passRate,
+      count: st.count,
+      dailyAvg: avgOf(dailyValues),
+      ptsAvg: avgOf(ptsList),
+      pasAvg: avgOf(pasList),
+    };
+  });
+
+  const classMap = new Map(classes.map((c) => [c.id, c.name]));
+  const classIdsWithGrades = Array.from(new Set(validGrades.map((g) => g.classId)));
+  const byClass = classIdsWithGrades.map((cid) => {
+    const list = validGrades.filter((g) => g.classId === cid);
+    const st = computeGradeStats(list);
+    return {
+      classId: cid,
+      className: classMap.get(cid) ?? cid,
+      average: st.average,
+      passRate: st.passRate,
+      count: st.count,
+    };
+  });
+
+  const predCounts: Record<'A' | 'B' | 'C' | 'D', number> = { A: 0, B: 0, C: 0, D: 0 };
+  for (const g of validGrades) {
+    if (g.predicate in predCounts) {
+      predCounts[g.predicate]++;
+    }
+  }
+  const totalCount = validGrades.length;
+  const predicateDistribution: GradeAnalyticsSummary['predicateDistribution'] = (['A', 'B', 'C', 'D'] as const).map(
+    (predicate) => ({
+      predicate,
+      count: predCounts[predicate],
+      percentage: totalCount === 0 ? 0 : Math.round((predCounts[predicate] / totalCount) * 1000) / 10,
+    })
+  );
+
+  return {
+    stats,
+    bySubject,
+    byClass,
+    predicateDistribution,
+  };
+}
+
+export interface DashboardFilterOptions {
+  classId: string;
+  semester: string;
+  academicYear: string;
+}
+
+export interface DashboardAnalyticsResult {
+  availableYears: string[];
+  availableClasses: SchoolClass[];
+  teacherCount: number;
+  totalTeacherCount: number;
+  studentCount: number;
+  maleCount: number;
+  femaleCount: number;
+  classCount: number;
+  homeroomCount: number;
+  attendanceStats: AttendanceStats;
+  todayAttendanceStats: AttendanceStats;
+  studentsPerClass: ClassStudentChartItem[];
+  dailyAttendance: AttendanceChartPoint[];
+  monthlyAttendance: AttendanceChartPoint[];
+  gradeAnalytics: GradeAnalyticsSummary;
+  gradePassedCount: number;
+  gradeFailedCount: number;
+}
+
+export function computeDashboardAnalytics(params: {
+  teachers: Teacher[];
+  classes: SchoolClass[];
+  students: Student[];
+  attendance: AttendanceRecord[];
+  grades: GradeRecord[];
+  activeYear: string;
+  filters: DashboardFilterOptions;
+  today?: string;
+}): DashboardAnalyticsResult {
+  const { teachers, classes, students, attendance, grades, activeYear, filters } = params;
+  const today = params.today ?? new Date().toISOString().slice(0, 10);
+
+  const yearSet = new Set<string>();
+  if (activeYear.trim()) yearSet.add(activeYear.trim());
+  for (const c of classes) if (c.academicYear.trim()) yearSet.add(c.academicYear.trim());
+  for (const a of attendance) if (a.academicYear.trim()) yearSet.add(a.academicYear.trim());
+  for (const g of grades) if (g.academicYear.trim()) yearSet.add(g.academicYear.trim());
+  const availableYears = Array.from(yearSet).sort((a, b) => b.localeCompare(a));
+
+  const yearFilter = filters.academicYear || 'ALL';
+  const semFilter = filters.semester || 'ALL';
+  const classFilter = filters.classId || 'ALL';
+
+  const classesInYear = classes.filter(
+    (c) => yearFilter === 'ALL' || c.academicYear === yearFilter
+  );
+  const filteredClasses = classesInYear.filter(
+    (c) => classFilter === 'ALL' || c.id === classFilter
+  );
+  const filteredClassIdSet = new Set(filteredClasses.map((c) => c.id));
+
+  const restrictStudentsByClass = classFilter !== 'ALL' || yearFilter !== 'ALL';
+  const activeStudents = students.filter((s) => {
+    if (s.status !== 'Aktif') return false;
+    if (restrictStudentsByClass) return filteredClassIdSet.has(s.classId);
+    return true;
+  });
+
+  const scopedStudentsForRecords = students.filter((s) => {
+    if (restrictStudentsByClass) return filteredClassIdSet.has(s.classId);
+    return true;
+  });
+  const scopedStudentIdSet = new Set(scopedStudentsForRecords.map((s) => s.id));
+
+  const filteredAttendance = attendance.filter((a) => {
+    if (!scopedStudentIdSet.has(a.studentId)) return false;
+    if (classFilter !== 'ALL' && a.classId !== classFilter) return false;
+    if (yearFilter !== 'ALL' && a.academicYear !== yearFilter) return false;
+    if (semFilter !== 'ALL' && a.semester !== semFilter) return false;
+    return true;
+  });
+
+  const attendanceStats = computeAttendanceStats(filteredAttendance);
+  const todayAttendanceStats = computeAttendanceStats(
+    filteredAttendance.filter((a) => a.date === today)
+  );
+
+  const studentsPerClass = computeStudentsPerClassChart(students, filteredClasses);
+  const dailyAttendance = computeAttendanceChartByPeriod({
+    attendance,
+    students: scopedStudentsForRecords,
+    period: 'daily',
+    classId: classFilter,
+    academicYear: yearFilter,
+    semester: semFilter,
+  });
+  const monthlyAttendance = computeAttendanceChartByPeriod({
+    attendance,
+    students: scopedStudentsForRecords,
+    period: 'monthly',
+    classId: classFilter,
+    academicYear: yearFilter,
+    semester: semFilter,
+  });
+
+  const gradeAnalytics = computeGradesAnalytics({
+    grades,
+    students: scopedStudentsForRecords,
+    classes: filteredClasses,
+    classId: classFilter,
+    academicYear: yearFilter,
+    semester: semFilter,
+  });
+
+  const gradePassedCount = gradeAnalytics.stats.passedCount;
+  const gradeFailedCount = Math.max(0, gradeAnalytics.stats.count - gradePassedCount);
+
+  return {
+    availableYears,
+    availableClasses: classesInYear,
+    teacherCount: teachers.filter((t) => t.isActive).length,
+    totalTeacherCount: teachers.length,
+    studentCount: activeStudents.length,
+    maleCount: activeStudents.filter((s) => s.gender === 'L').length,
+    femaleCount: activeStudents.filter((s) => s.gender === 'P').length,
+    classCount: filteredClasses.length,
+    homeroomCount: filteredClasses.filter((c) => Boolean(c.homeroomTeacherId)).length,
+    attendanceStats,
+    todayAttendanceStats,
+    studentsPerClass,
+    dailyAttendance,
+    monthlyAttendance,
+    gradeAnalytics,
+    gradePassedCount,
+    gradeFailedCount,
+  };
 }
 

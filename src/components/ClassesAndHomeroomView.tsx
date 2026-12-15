@@ -14,12 +14,14 @@ interface ClassesViewProps {
   onAddClass: (cls: SchoolClass) => void;
   onUpdateClass: (cls: SchoolClass) => void;
   onDeleteClass: (classId: string) => void;
+  onClearClasses?: () => void;
   onAssignHomeroom: (params: {
     classId: string;
     teacherId: string;
     academicYear: string;
     semester: SemesterType;
   }) => void;
+  onClearHomeroom?: () => void;
 }
 
 export const ClassesAndHomeroomView: React.FC<ClassesViewProps> = ({
@@ -33,7 +35,9 @@ export const ClassesAndHomeroomView: React.FC<ClassesViewProps> = ({
   onAddClass,
   onUpdateClass,
   onDeleteClass,
+  onClearClasses,
   onAssignHomeroom,
+  onClearHomeroom,
 }) => {
   const [query, setQuery] = useState('');
   const [levelFilter, setLevelFilter] = useState<'ALL' | 'X' | 'XI' | 'XII'>('ALL');
@@ -48,6 +52,8 @@ export const ClassesAndHomeroomView: React.FC<ClassesViewProps> = ({
   const [capacity, setCapacity] = useState(36);
   const [homeroomTeacherId, setHomeroomTeacherId] = useState(teachers[0]?.id ?? '');
   const [formError, setFormError] = useState('');
+  const [confirmClearClasses, setConfirmClearClasses] = useState(false);
+  const [confirmClearHomeroom, setConfirmClearHomeroom] = useState(false);
 
   // Homeroom assignment form
   const activeTeachers = useMemo(() => teachers.filter((t) => t.isActive), [teachers]);
@@ -169,15 +175,28 @@ export const ClassesAndHomeroomView: React.FC<ClassesViewProps> = ({
   const getClassName = (id: string) => classes.find((c) => c.id === id)?.name ?? id;
 
   if (mode === 'homeroom') {
+    const hasHomeroomData = waliKelasHistory.length > 0 || classes.some((c) => Boolean(c.homeroomTeacherId));
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-            Penetapan Wali Kelas
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-300">
-            Satu kelas hanya dapat memiliki satu wali kelas aktif dalam periode tahun pelajaran dan semester yang sama.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+              Penetapan Wali Kelas
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Satu kelas hanya dapat memiliki satu wali kelas aktif dalam periode tahun pelajaran dan semester yang sama.
+            </p>
+          </div>
+          {canEdit && onClearHomeroom && hasHomeroomData && (
+            <button
+              type="button"
+              onClick={() => setConfirmClearHomeroom(true)}
+              className="px-4 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-2 self-start cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Kosongkan Wali Kelas</span>
+            </button>
+          )}
         </div>
 
         {canEdit && (
@@ -253,25 +272,61 @@ export const ClassesAndHomeroomView: React.FC<ClassesViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/60 dark:divide-slate-700/50">
-                {waliKelasHistory.map((item) => (
-                  <tr key={item.id}>
-                    <td className="px-5 py-3 font-semibold text-slate-900 dark:text-white">{getClassName(item.classId)}</td>
-                    <td className="px-5 py-3">{getTeacherName(item.teacherId)}</td>
-                    <td className="px-5 py-3 font-mono text-xs">{item.academicYear} · {item.semester}</td>
-                    <td className="px-5 py-3 text-xs font-semibold">
-                      <span className={item.isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}>
-                        {item.isActive ? 'Aktif' : 'Arsip'}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3 font-mono text-xs text-slate-500 tabular-nums">
-                      {new Date(item.assignedAt).toLocaleDateString('id-ID')}
+                {waliKelasHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-5 py-8 text-center text-slate-500 dark:text-slate-400">
+                      Belum ada riwayat penetapan wali kelas.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  waliKelasHistory.map((item) => (
+                    <tr key={item.id}>
+                      <td className="px-5 py-3 font-semibold text-slate-900 dark:text-white">{getClassName(item.classId)}</td>
+                      <td className="px-5 py-3">{getTeacherName(item.teacherId)}</td>
+                      <td className="px-5 py-3 font-mono text-xs">{item.academicYear} · {item.semester}</td>
+                      <td className="px-5 py-3 text-xs font-semibold">
+                        <span className={item.isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}>
+                          {item.isActive ? 'Aktif' : 'Arsip'}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3 font-mono text-xs text-slate-500 tabular-nums">
+                        {new Date(item.assignedAt).toLocaleDateString('id-ID')}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
         </div>
+
+        {confirmClearHomeroom && onClearHomeroom && (
+          <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="glass-surface max-w-md w-full rounded-2xl p-6 space-y-4">
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                Kosongkan Semua Penetapan Wali Kelas?
+              </h3>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Seluruh penetapan wali kelas aktif pada setiap kelas dan riwayat wali kelas ({waliKelasHistory.length} catatan) akan dikosongkan.
+              </p>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setConfirmClearHomeroom(false)} className="px-4 py-2 rounded-xl border text-sm">
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmClearHomeroom(false);
+                    onClearHomeroom();
+                  }}
+                  className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold"
+                >
+                  Ya, Kosongkan Semua
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -288,14 +343,26 @@ export const ClassesAndHomeroomView: React.FC<ClassesViewProps> = ({
           </p>
         </div>
         {canEdit && (
-          <button
-            type="button"
-            onClick={openCreate}
-            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2 self-start"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Kelas</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            {onClearClasses && classes.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setConfirmClearClasses(true)}
+                className="px-4 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-2 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Kosongkan Kelas</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openCreate}
+              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Kelas</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -355,13 +422,13 @@ export const ClassesAndHomeroomView: React.FC<ClassesViewProps> = ({
                   setClassName(e.target.value);
                   if (formError) setFormError('');
                 }}
-                placeholder="Contoh: Kelas X. 1"
+                placeholder="Contoh: X.1 (atau XI.1, XII.1)"
                 className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm"
               />
             </div>
             <div>
               <label htmlFor="c-major" className="block text-xs font-semibold mb-1">Jurusan / Peminatan (Opsional)</label>
-              <input id="c-major" value={major} onChange={(e) => setMajor(e.target.value)} placeholder="Opsional (misal: MIPA / IPS)" className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm" />
+              <input id="c-major" value={major} onChange={(e) => setMajor(e.target.value)} placeholder="Opsional (misal: Peminatan / Umum)" className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm" />
             </div>
             <div>
               <label htmlFor="c-year" className="block text-xs font-semibold mb-1">Tahun Pelajaran</label>
@@ -433,6 +500,34 @@ export const ClassesAndHomeroomView: React.FC<ClassesViewProps> = ({
           })
         )}
       </div>
+
+      {confirmClearClasses && onClearClasses && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-surface max-w-md w-full rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Kosongkan Semua Data Kelas?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Seluruh data kelas ({classes.length} kelas) dan riwayat penetapan wali kelas akan dikosongkan. Data siswa akan dilepas dari rombel tanpa menghapus riwayat akademiknya.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmClearClasses(false)} className="px-4 py-2 rounded-xl border text-sm">
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearClasses(false);
+                  onClearClasses();
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold"
+              >
+                Ya, Kosongkan Semua
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

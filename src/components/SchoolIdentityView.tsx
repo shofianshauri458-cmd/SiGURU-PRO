@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { RotateCcw, Save, Upload } from 'lucide-react';
+import { RotateCcw, Save, Trash2, Upload } from 'lucide-react';
 import type { SchoolIdentity, SemesterType } from '../types';
 import { DEFAULT_LOGO_PATH } from '../data/seed';
 
@@ -7,11 +7,13 @@ interface SchoolIdentityViewProps {
   school: SchoolIdentity;
   canEdit: boolean;
   onSave: (updated: SchoolIdentity) => void;
+  onClearSchool?: () => void;
 }
 
-export const SchoolIdentityView: React.FC<SchoolIdentityViewProps> = ({ school, canEdit, onSave }) => {
+export const SchoolIdentityView: React.FC<SchoolIdentityViewProps> = ({ school, canEdit, onSave, onClearSchool }) => {
   const [form, setForm] = useState<SchoolIdentity>(school);
   const [error, setError] = useState('');
+  const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
     setForm(school);
@@ -62,6 +64,16 @@ export const SchoolIdentityView: React.FC<SchoolIdentityViewProps> = ({ school, 
             Logo dan profil sekolah otomatis tampil pada Dashboard, Kop Surat Laporan, dan seluruh dokumen yang dicetak.
           </p>
         </div>
+        {canEdit && onClearSchool && (
+          <button
+            type="button"
+            onClick={() => setConfirmClear(true)}
+            className="px-4 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-2 self-start cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>Kosongkan Identitas</span>
+          </button>
+        )}
       </div>
 
       {error && (
@@ -355,6 +367,35 @@ export const SchoolIdentityView: React.FC<SchoolIdentityViewProps> = ({ school, 
           )}
         </section>
       </form>
+
+      {confirmClear && onClearSchool && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-surface max-w-md w-full rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Kosongkan Identitas &amp; Logo Sekolah?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Seluruh isian profil sekolah (Nama, NPSN, NSS, Alamat, Kontak, Kepala Sekolah, Kode Undangan, dan Logo) akan dikosongkan agar Anda dapat mengisi ulang dari awal. Tahun pelajaran dan daftar mata pelajaran tetap dipertahankan.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmClear(false)} className="px-4 py-2 rounded-xl border text-sm">
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClear(false);
+                  setError('');
+                  onClearSchool();
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold"
+              >
+                Ya, Kosongkan Identitas
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

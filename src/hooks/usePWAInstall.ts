@@ -10,10 +10,29 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+interface EarlyPromptWindow extends Window {
+  __pwaDeferredPrompt?: BeforeInstallPromptEvent | null;
+}
+
+export function isAndroidInAppBrowser(userAgent: string): boolean {
+  const ua = userAgent || '';
+  return /\b(FBAN|FBAV|Instagram|Line|TikTok|BytedanceWebview|WhatsApp)\b/i.test(ua) ||
+    (/Android/i.test(ua) && /; wv\)/i.test(ua));
+}
+
+export function isPrivateDevPreviewHost(hostname: string): boolean {
+  return /^ais-dev-/i.test(hostname);
+}
+
 export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return (window as EarlyPromptWindow).__pwaDeferredPrompt ?? null;
+  });
   const [isInstalled, setIsInstalled] = useState(false);
   const [platform, setPlatform] = useState<ClientPlatform>('windows');
+  const [inAppBrowser, setInAppBrowser] = useState(false);
+  const [privateDevHost, setPrivateDevHost] = useState(false);
 
   useEffect(() => {
     const standalone = isRunningStandalone(
@@ -22,14 +41,24 @@ export function usePWAInstall() {
     );
     setIsInstalled(standalone);
     setPlatform(detectClientPlatform(window.navigator.userAgent));
+    setInAppBrowser(isAndroidInAppBrowser(window.navigator.userAgent));
+    setPrivateDevHost(isPrivateDevPreviewHost(window.location.hostname));
+
+    const earlyPrompt = (window as EarlyPromptWindow).__pwaDeferredPrompt;
+    if (earlyPrompt) {
+      setDeferredPrompt(earlyPrompt);
+    }
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
+      const promptEvent = e as BeforeInstallPromptEvent;
+      (window as EarlyPromptWindow).__pwaDeferredPrompt = promptEvent;
+      setDeferredPrompt(promptEvent);
     };
 
     const handleAppInstalled = () => {
       setIsInstalled(true);
+      (window as EarlyPromptWindow).__pwaDeferredPrompt = null;
       setDeferredPrompt(null);
     };
 
@@ -48,6 +77,7 @@ export function usePWAInstall() {
     const { outcome } = await deferredPrompt.userChoice;
     if (outcome === 'accepted') {
       setIsInstalled(true);
+      (window as EarlyPromptWindow).__pwaDeferredPrompt = null;
       setDeferredPrompt(null);
       return true;
     }
@@ -58,6 +88,8 @@ export function usePWAInstall() {
     isInstallable: Boolean(deferredPrompt),
     isInstalled,
     isIOS: platform === 'ios',
+    inAppBrowser,
+    privateDevHost,
     platform,
     install,
   };

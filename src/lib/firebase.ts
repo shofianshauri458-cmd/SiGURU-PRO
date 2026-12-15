@@ -8,16 +8,23 @@ import {
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
+  initializeFirestore,
   getFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  memoryLocalCache,
+  setLogLevel,
   doc,
   getDoc,
   getDocFromServer,
   setDoc,
   serverTimestamp,
-  enableIndexedDbPersistence,
+  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { APP_VARIANT, recordDevDiagnostic } from '../config/appVariant';
 import type { AppDatabase } from '../types';
+import { tryParseJsonResponse } from '../utils/http';
 
 export enum OperationType {
   CREATE = 'create',
@@ -45,9 +52,60 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export interface DatabaseStatusInfo {
+  mode: 'production' | 'dev-firestore' | 'dev-sandbox';
+  label: string;
+  firestoreConnected: boolean | null;
+  productionDatabaseBlocked: boolean;
+  firestoreDatabaseId: string | null;
+  storageDbKey: string;
+  isolationWarning: string | null;
+}
+
 const app = initializeApp(firebaseConfig);
-const configuredFirestoreDbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
-export const db = configuredFirestoreDbId ? getFirestore(app, configuredFirestoreDbId) : getFirestore(app);
+const prodFirestoreDbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId || null;
+
+// Production Firestore is strictly attached ONLY in the locked 'user' flavor.
+// Developer flavor NEVER receives a handle to the production school Firestore database.
+const activeFirestoreDbId: string | null = APP_VARIANT.useProductionFirestore
+  ? prodFirestoreDbId
+  : APP_VARIANT.devFirestoreDatabaseId && APP_VARIANT.devFirestoreDatabaseId !== prodFirestoreDbId
+    ? APP_VARIANT.devFirestoreDatabaseId
+    : null;
+
+function createFirestoreInstance(databaseId: string | null): Firestore | null {
+  if (!APP_VARIANT.useProductionFirestore && !databaseId) {
+    return null;
+  }
+
+  if (!APP_VARIANT.enableDebugLogs) {
+    setLogLevel('silent');
+  }
+
+  const targetDatabaseId = databaseId ?? undefined;
+  if (typeof window === 'undefined') {
+    return targetDatabaseId ? getFirestore(app, targetDatabaseId) : getFirestore(app);
+  }
+
+  try {
+    const localCache =
+      typeof indexedDB !== 'undefined'
+        ? persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+        : memoryLocalCache();
+    const settings = {
+      experimentalAutoDetectLongPolling: true,
+      localCache,
+    };
+    return targetDatabaseId
+      ? initializeFirestore(app, settings, targetDatabaseId)
+      : initializeFirestore(app, settings);
+  } catch {
+    return targetDatabaseId ? getFirestore(app, targetDatabaseId) : getFirestore(app);
+  }
+}
+
+export const db: Firestore | null = createFirestoreInstance(activeFirestoreDbId);
+
 export const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
 
@@ -103,8 +161,18 @@ function loadGoogleIdentityScript(): Promise<void> {
   gisLoadPromise = new Promise<void>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>('script[data-gis-client="true"]');
     if (existing) {
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error('Gagal memuat Google Identity Services.')), { once: true });
+      if (existing.dataset.loaded === 'true') {
+        resolve();
+        return;
+      }
+      existing.addEventListener('load', () => {
+        existing.dataset.loaded = 'true';
+        resolve();
+      }, { once: true });
+      existing.addEventListener('error', () => {
+        gisLoadPromise = null;
+        reject(new Error('Gagal memuat Google Identity Services.'));
+      }, { once: true });
       return;
     }
     const script = document.createElement('script');
@@ -112,7 +180,10 @@ function loadGoogleIdentityScript(): Promise<void> {
     script.async = true;
     script.defer = true;
     script.dataset.gisClient = 'true';
-    script.onload = () => resolve();
+    script.onload = () => {
+      script.dataset.loaded = 'true';
+      resolve();
+    };
     script.onerror = () => {
       gisLoadPromise = null;
       reject(new Error('Gagal memuat skrip Google Identity Services. Periksa koneksi internet Anda.'));
@@ -160,8 +231,8 @@ async function requestTokenViaGis(): Promise<{ email: string | null; accessToken
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (aboutRes.ok) {
-      const aboutData = (await aboutRes.json()) as { user?: { emailAddress?: string } };
-      email = aboutData.user?.emailAddress ?? null;
+      const aboutData = await tryParseJsonResponse<{ user?: { emailAddress?: string } }>(aboutRes);
+      email = aboutData?.user?.emailAddress ?? null;
     }
   } catch {
     // Email lookup is optional; token itself grants Drive & Sheets access
@@ -196,12 +267,7 @@ export function formatGoogleAuthErrorMessage(err: unknown): string {
   return raw || 'Gagal menghubungkan akun Google Drive & Spreadsheet.';
 }
 
-// Enable offline persistence when supported by browser
-if (typeof window !== 'undefined') {
-  enableIndexedDbPersistence(db).catch(() => {
-    // Multi-tab or unsupported browser mode falls back cleanly to memory + localStorage cache
-  });
-}
+// Multi-tab offline persistence is configured at initialization via persistentLocalCache.
 
 export function handleFirestoreError(
   error: unknown,
@@ -225,24 +291,80 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  recordDevDiagnostic(
+    'error',
+    'Firestore',
+    `Operation ${operationType} failed on ${path || 'unknown'}: ${errInfo.error}`,
+  );
+  if (APP_VARIANT.enableDebugLogs) {
+    console.error('Firestore Error:', errInfo.error);
+  }
   throw new Error(JSON.stringify(errInfo));
 }
 
 export async function testConnection(): Promise<boolean> {
+  if (!db) {
+    recordDevDiagnostic(
+      'info',
+      'Database',
+      'Sandbox Pengujian Terisolasi aktif — koneksi ke Firestore produksi diblokir.',
+    );
+    return false;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    recordDevDiagnostic('info', 'Firestore', 'Perangkat offline — melewati pemeriksaan koneksi server.');
+    return false;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    if (APP_VARIANT.enableDebugLogs && error instanceof Error) {
+      recordDevDiagnostic('warn', 'Firestore', error.message);
     }
     return false;
   }
 }
 
+export async function getDatabaseStatus(): Promise<DatabaseStatusInfo> {
+  if (!APP_VARIANT.useProductionFirestore && !db) {
+    return {
+      mode: 'dev-sandbox',
+      label: 'Sandbox Pengujian Lokal Terisolasi (Database Produksi Diblokir)',
+      firestoreConnected: false,
+      productionDatabaseBlocked: true,
+      firestoreDatabaseId: null,
+      storageDbKey: APP_VARIANT.storageDbKey,
+      isolationWarning: APP_VARIANT.isolationWarning,
+    };
+  }
+
+  const connected = await testConnection();
+  if (!APP_VARIANT.useProductionFirestore && db) {
+    return {
+      mode: 'dev-firestore',
+      label: 'Firestore Pengujian Terpisah',
+      firestoreConnected: connected,
+      productionDatabaseBlocked: true,
+      firestoreDatabaseId: activeFirestoreDbId,
+      storageDbKey: APP_VARIANT.storageDbKey,
+      isolationWarning: APP_VARIANT.isolationWarning,
+    };
+  }
+
+  return {
+    mode: 'production',
+    label: 'Firestore Produksi Sekolah',
+    firestoreConnected: connected,
+    productionDatabaseBlocked: false,
+    firestoreDatabaseId: activeFirestoreDbId,
+    storageDbKey: APP_VARIANT.storageDbKey,
+    isolationWarning: null,
+  };
+}
+
 // Run initial connection check on module boot
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && db) {
   void testConnection();
 }
 
@@ -327,6 +449,30 @@ export function subscribeFirebaseAuth(callback: (user: FirebaseUser | null) => v
 }
 
 export async function syncSchoolSnapshotToFirestore(database: AppDatabase): Promise<{ synced: boolean; message: string }> {
+  if (!APP_VARIANT.useProductionFirestore && !db) {
+    recordDevDiagnostic(
+      'info',
+      'SyncGuard',
+      'Sinkronisasi cloud produksi dilewati karena aplikasi berjalan pada varian Developer (database terpisah).',
+    );
+    return {
+      synced: false,
+      message:
+        'Mode Developer aktif: perubahan hanya disimpan ke database pengujian terpisah (database produksi dilindungi).',
+    };
+  }
+  if (!db) {
+    return {
+      synced: false,
+      message: 'Database Firestore belum terhubung.',
+    };
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      synced: false,
+      message: 'Perangkat sedang offline. Perubahan tersimpan aman di database lokal.',
+    };
+  }
   const user = auth.currentUser;
   if (!user) {
     return {
@@ -379,6 +525,19 @@ export async function syncSchoolSnapshotToFirestore(database: AppDatabase): Prom
     );
     return { synced: true, message: 'Sinkronisasi ke Firebase Firestore berhasil.' };
   } catch (err) {
+    const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    if (
+      code === 'unavailable' ||
+      msg.includes('client is offline') ||
+      msg.includes('Could not reach Cloud Firestore backend')
+    ) {
+      recordDevDiagnostic('warn', 'Firestore', msg);
+      return {
+        synced: false,
+        message: 'Koneksi ke server cloud sedang tidak terjangkau. Data tetap aman tersimpan di penyimpanan lokal.',
+      };
+    }
     handleFirestoreError(err, OperationType.WRITE, schoolPath);
   }
 }

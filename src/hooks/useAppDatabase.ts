@@ -11,10 +11,11 @@ import type {
 import { reconcileAdminAccounts, resolveInitialSessionUserId } from '../utils/auth';
 import { generateInternalId, mergeMissingTeacherSubjects } from '../utils/calculations';
 import { resolveAppThemeId } from '../utils/themes';
+import { APP_VARIANT, recordDevDiagnostic } from '../config/appVariant';
 import { signOutFirebase, subscribeFirebaseAuth, syncSchoolSnapshotToFirestore } from '../lib/firebase';
 
-const DB_STORAGE_KEY = 'guru_admin_pro_db_v1';
-const SESSION_STORAGE_KEY = 'guru_admin_pro_session_v1';
+const DB_STORAGE_KEY = APP_VARIANT.storageDbKey;
+const SESSION_STORAGE_KEY = APP_VARIANT.storageSessionKey;
 const THEME_STORAGE_KEY = 'guru_admin_pro_theme_v1';
 const APP_THEME_STORAGE_KEY = 'guru_admin_pro_app_theme_v1';
 
@@ -56,6 +57,8 @@ function loadInitialDb(): AppDatabase {
   }
 }
 
+const THEME_NAVY_INIT_KEY = 'guru_admin_pro_navy_default_v1';
+
 export function useAppDatabase() {
   const [db, setDb] = useState<AppDatabase>(loadInitialDb);
   const [currentUserId, setCurrentUserId] = useState<string | null>(() => {
@@ -76,8 +79,14 @@ export function useAppDatabase() {
   const [firebaseUserEmail, setFirebaseUserEmail] = useState<string | null>(null);
 
   const [isDark, setIsDark] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
+    if (typeof window === 'undefined') return true;
+    if (!localStorage.getItem(THEME_NAVY_INIT_KEY)) {
+      localStorage.setItem(THEME_NAVY_INIT_KEY, '1');
+      localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+      return true;
+    }
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    return saved ? saved === 'dark' : true;
   });
 
   const [appTheme, setAppTheme] = useState<AppThemeId>(() => {
@@ -93,6 +102,9 @@ export function useAppDatabase() {
 
   const notify = useCallback((message: string, tone: 'success' | 'error' | 'info' = 'success') => {
     const id = generateInternalId('MSG');
+    if (tone === 'error') {
+      recordDevDiagnostic('error', 'AppNotify', message);
+    }
     setToast({ id, message, tone });
     setTimeout(() => {
       setToast((prev) => (prev?.id === id ? null : prev));
@@ -281,6 +293,7 @@ export function useAppDatabase() {
           // keep raw fallback
         }
       }
+      recordDevDiagnostic('error', 'SyncManager', friendly);
       notify(friendly, 'error');
     }
   }, [currentUser, db, isOnline, notify]);

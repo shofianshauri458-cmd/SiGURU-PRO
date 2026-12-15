@@ -3,8 +3,19 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  registerSW({ immediate: true });
+interface EarlyPromptWindow extends Window {
+  __pwaDeferredPrompt?: Event | null;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    (window as EarlyPromptWindow).__pwaDeferredPrompt = event;
+  });
+
+  if ('serviceWorker' in navigator) {
+    registerSW({ immediate: true });
+  }
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

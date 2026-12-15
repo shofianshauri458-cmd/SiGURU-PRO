@@ -1,4 +1,5 @@
 import type { AppDatabase, MasterSheetBinding } from '../types';
+import { parseJsonResponse, tryParseJsonResponse } from '../utils/http';
 
 export const MASTER_SPREADSHEET_NAME = 'GURU ADMIN PRO - MASTER DATA';
 export const MASTER_BINDING_STORAGE_KEY = 'guru_admin_pro_master_sheet_v1';
@@ -290,7 +291,7 @@ export function buildMasterSheetValues(
   ];
 
   const gradesValues: (string | number | boolean)[][] = [
-    ['ID Nilai', 'ID Siswa', 'Nama Siswa', 'Kelas', 'Mata Pelajaran', 'Tahun Pelajaran', 'Semester', 'NH1', 'NH2', 'NH3', 'NH4', 'PTS', 'PAS', 'Nilai Akhir', 'Predikat', 'Tuntas', 'Diperbarui'],
+    ['ID Nilai', 'ID Siswa', 'Nama Siswa', 'Kelas', 'Mata Pelajaran', 'Tahun Pelajaran', 'Semester', 'NH1', 'NH2', 'NH3', 'PTS', 'PAS', 'Nilai Akhir', 'Predikat', 'Tuntas', 'Diperbarui'],
     ...db.grades.map((g) => [
       g.id,
       g.studentId,
@@ -302,7 +303,6 @@ export function buildMasterSheetValues(
       g.nh1 ?? '',
       g.nh2 ?? '',
       g.nh3 ?? '',
-      g.nh4 ?? '',
       g.pts ?? '',
       g.pas ?? '',
       g.finalScore,
@@ -422,13 +422,9 @@ async function fetchGoogleJson<T>(url: string, accessToken: string, init?: Reque
 
   if (!response.ok) {
     let apiMessage = `Google API Error (${response.status})`;
-    try {
-      const errorJson = (await response.json()) as { error?: { message?: string } };
-      if (errorJson?.error?.message) {
-        apiMessage = errorJson.error.message;
-      }
-    } catch {
-      // fallback to status code message
+    const errorJson = await tryParseJsonResponse<{ error?: { message?: string } }>(response);
+    if (errorJson?.error?.message) {
+      apiMessage = errorJson.error.message;
     }
     if (response.status === 401) {
       throw new WorkspaceApiError('Sesi Google Sheets/Drive berakhir. Silakan login ulang dengan Google.', 401);
@@ -442,7 +438,9 @@ async function fetchGoogleJson<T>(url: string, accessToken: string, init?: Reque
     throw new WorkspaceApiError(apiMessage, response.status);
   }
 
-  return (await response.json()) as T;
+  return await parseJsonResponse<T>(response, {
+    htmlFallbackMessage: 'Google API mengembalikan halaman HTML, bukan JSON. Coba login ulang dengan Google.',
+  });
 }
 
 export interface SpreadsheetMetadata {
@@ -749,7 +747,9 @@ export async function testAppsScriptConnection(webAppUrl: string): Promise<Maste
   if (!res.ok) {
     throw new Error(`Gagal menghubungi Bridge Apps Script (HTTP ${res.status}). Pastikan deployment Web App diset "Yang memiliki akses: Siapa saja".`);
   }
-  const data = (await res.json()) as AppsScriptBridgeResponse;
+  const data = await parseJsonResponse<AppsScriptBridgeResponse>(res, {
+    htmlFallbackMessage: 'Google Apps Script mengembalikan halaman HTML (bukan JSON). Pastikan Web App di-deploy ulang dengan akses "Siapa saja" (Anyone) dan URL berakhiran /exec.',
+  });
   if (!data.ok || !data.spreadsheetId) {
     throw new Error(data.error || 'Respons Bridge Apps Script tidak valid.');
   }
@@ -791,7 +791,9 @@ export async function pushMasterViaAppsScript(
   if (!res.ok) {
     throw new Error(`Gagal mengirim ke Google Apps Script (HTTP ${res.status}).`);
   }
-  const data = (await res.json()) as AppsScriptBridgeResponse;
+  const data = await parseJsonResponse<AppsScriptBridgeResponse>(res, {
+    htmlFallbackMessage: 'Google Apps Script mengembalikan halaman HTML (bukan JSON). Pastikan deployment Web App diset "Siapa saja" (Anyone) dan versi terbaru sudah di-deploy.',
+  });
   if (!data.ok || !data.spreadsheetId) {
     throw new Error(data.error || 'Bridge Apps Script gagal menyimpan data ke Spreadsheet.');
   }
@@ -820,7 +822,9 @@ export async function pullMasterViaAppsScript(webAppUrl: string): Promise<{
   if (!res.ok) {
     throw new Error(`Gagal mengambil data dari Google Apps Script (HTTP ${res.status}).`);
   }
-  const data = (await res.json()) as AppsScriptBridgeResponse;
+  const data = await parseJsonResponse<AppsScriptBridgeResponse>(res, {
+    htmlFallbackMessage: 'Google Apps Script mengembalikan halaman HTML (bukan JSON). Pastikan deployment Web App diset "Siapa saja" (Anyone) dan versi terbaru sudah di-deploy.',
+  });
   if (!data.ok) {
     throw new Error(data.error || 'Bridge Apps Script gagal membaca MasterSnapshot.');
   }

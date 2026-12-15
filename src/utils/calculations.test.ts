@@ -2,12 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   assignHomeroomTeacher,
+  buildOverallGradeReportRows,
   buildStudentExportRow,
   buildStudentTemplateRow,
+  computeAttendanceChartByPeriod,
   computeAttendanceStats,
+  computeDailyAverage,
+  computeDashboardAnalytics,
   computeDashboardSummary,
   computeFinalScoreAndPredicate,
   computeGradeStats,
+  computeGradesAnalytics,
+  computeStudentsPerClassChart,
+  deleteAttendanceByClassAndDate,
+  deleteAttendanceRecords,
   detectEditConflict,
   formatClassToastLabel,
   formatCombinedNisNisn,
@@ -15,6 +23,7 @@ import {
   mergeMissingTeacherSubjects,
   parseCombinedNisNisn,
   syncSubjectsWithTeachers,
+  updateAttendanceRecord,
   upsertAttendanceBatch,
   validateClassPayload,
   validateGradingFormula,
@@ -201,7 +210,7 @@ test('student import validation detects duplicates and accepts optional NIS/NISN
   assert.equal(report.duplicateCount, 1);
   assert.equal(report.errors.length, 2);
 
-  const tplKeys = Object.keys(buildStudentTemplateRow('X Merdeka 1'));
+  const tplKeys = Object.keys(buildStudentTemplateRow('X.1'));
   assert.deepEqual(tplKeys.slice(0, 4), ['NIS/NISN', 'Nama Siswa', 'Jenis Kelamin', 'Kelas']);
 
   const exportKeys = Object.keys(buildStudentExportRow(existing[0], 'X-1'));
@@ -281,7 +290,7 @@ test('class payload validation requires class name and formats toast labels clea
 
   assert.equal(formatClassToastLabel('Kelas X. 1'), 'Kelas X. 1');
   assert.equal(formatClassToastLabel('kelas X. 1'), 'kelas X. 1');
-  assert.equal(formatClassToastLabel('X Merdeka 1'), 'Kelas X Merdeka 1');
+  assert.equal(formatClassToastLabel('X.1'), 'Kelas X.1');
 });
 
 test('computeDashboardSummary clears all chart and recap stats immediately when students or grades are empty', () => {
@@ -455,4 +464,602 @@ test('syncSubjectsWithTeachers clears stale initial subjects when all teachers a
   );
 });
 
+test('computeStudentsPerClassChart aggregates active students and gender breakdown per class', () => {
+  const classes: SchoolClass[] = [
+    {
+      id: 'CLS-11',
+      gradeLevel: 'XI',
+      major: '',
+      name: 'XI.1',
+      academicYear: '2026/2027',
+      capacity: 36,
+      homeroomTeacherId: '',
+      version: 1,
+      updatedAt: '2026-07-01T00:00:00Z',
+    },
+    {
+      id: 'CLS-10',
+      gradeLevel: 'X',
+      major: '',
+      name: 'X.1',
+      academicYear: '2026/2027',
+      capacity: 36,
+      homeroomTeacherId: '',
+      version: 1,
+      updatedAt: '2026-07-01T00:00:00Z',
+    },
+  ];
+  const mkStu = (id: string, classId: string, gender: 'L' | 'P', status: Student['status'] = 'Aktif'): Student => ({
+    id,
+    nis: '',
+    nisn: '',
+    fullName: `Siswa ${id}`,
+    gender,
+    birthPlace: '',
+    birthDate: '',
+    address: '',
+    parentName: '',
+    parentPhone: '',
+    parentEmail: '',
+    classId,
+    entryYear: '2026',
+    status,
+    photoUrl: '',
+    academicHistory: [],
+    version: 1,
+    updatedAt: '2026-07-01T00:00:00Z',
+  });
+  const students = [
+    mkStu('S1', 'CLS-10', 'L'),
+    mkStu('S2', 'CLS-10', 'P'),
+    mkStu('S3', 'CLS-10', 'P', 'Pindah'),
+    mkStu('S4', 'CLS-11', 'L'),
+  ];
+
+  const chart = computeStudentsPerClassChart(students, classes);
+  assert.equal(chart.length, 2);
+  assert.equal(chart[0].classId, 'CLS-10');
+  assert.equal(chart[0].activeCount, 2);
+  assert.equal(chart[0].totalCount, 3);
+  assert.equal(chart[0].maleCount, 1);
+  assert.equal(chart[0].femaleCount, 1);
+  assert.equal(chart[1].classId, 'CLS-11');
+  assert.equal(chart[1].activeCount, 1);
+});
+
+test('computeAttendanceChartByPeriod supports daily, weekly, monthly, and semester views', () => {
+  const students: Student[] = [
+    {
+      id: 'S1',
+      nis: '',
+      nisn: '',
+      fullName: 'Budi',
+      gender: 'L',
+      birthPlace: '',
+      birthDate: '',
+      address: '',
+      parentName: '',
+      parentPhone: '',
+      parentEmail: '',
+      classId: 'C1',
+      entryYear: '2026',
+      status: 'Aktif',
+      photoUrl: '',
+      academicHistory: [],
+      version: 1,
+      updatedAt: '2026-07-01T00:00:00Z',
+    },
+  ];
+  const mkAtt = (date: string, status: AttendanceRecord['status'], semester: AttendanceRecord['semester']): AttendanceRecord => ({
+    id: `S1_${date}`,
+    studentId: 'S1',
+    classId: 'C1',
+    date,
+    status,
+    note: '',
+    recordedBy: 'Admin',
+    academicYear: '2026/2027',
+    semester,
+    version: 1,
+    updatedAt: '2026-12-01T00:00:00Z',
+  });
+
+  const records = [
+    mkAtt('2026-10-05', 'H', 'Ganjil'),
+    mkAtt('2026-10-06', 'A', 'Ganjil'),
+    mkAtt('2026-11-16', 'H', 'Ganjil'),
+    mkAtt('2027-01-12', 'H', 'Genap'),
+  ];
+
+  const daily = computeAttendanceChartByPeriod({ attendance: records, students, period: 'daily' });
+  assert.equal(daily.length, 4);
+  assert.equal(daily[0].presentRate, 100);
+  assert.equal(daily[1].presentRate, 0);
+
+  const weekly = computeAttendanceChartByPeriod({ attendance: records, students, period: 'weekly' });
+  assert.equal(weekly.length, 3);
+  assert.equal(weekly[0].presentRate, 50);
+
+  const monthly = computeAttendanceChartByPeriod({ attendance: records, students, period: 'monthly' });
+  assert.equal(monthly.length, 3);
+  assert.equal(monthly[0].H, 1);
+  assert.equal(monthly[0].A, 1);
+
+  const semester = computeAttendanceChartByPeriod({ attendance: records, students, period: 'semester' });
+  assert.equal(semester.length, 2);
+  assert.equal(semester[0].key, '2026/2027__Ganjil');
+  assert.equal(semester[1].key, '2026/2027__Genap');
+});
+
+test('computeGradesAnalytics computes subject, class, component averages, and predicate distribution', () => {
+  const classes: SchoolClass[] = [
+    {
+      id: 'C1',
+      gradeLevel: 'X',
+      major: 'Merdeka',
+      name: 'X-1',
+      academicYear: '2026/2027',
+      capacity: 36,
+      homeroomTeacherId: '',
+      version: 1,
+      updatedAt: '2026-07-01T00:00:00Z',
+    },
+  ];
+  const students: Student[] = [
+    {
+      id: 'S1',
+      nis: '',
+      nisn: '',
+      fullName: 'Siti',
+      gender: 'P',
+      birthPlace: '',
+      birthDate: '',
+      address: '',
+      parentName: '',
+      parentPhone: '',
+      parentEmail: '',
+      classId: 'C1',
+      entryYear: '2026',
+      status: 'Aktif',
+      photoUrl: '',
+      academicHistory: [],
+      version: 1,
+      updatedAt: '2026-07-01T00:00:00Z',
+    },
+  ];
+  const grades: GradeRecord[] = [
+    {
+      id: 'G1',
+      studentId: 'S1',
+      classId: 'C1',
+      subject: 'Matematika',
+      teacherId: 'T1',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      nh1: 90,
+      nh2: 90,
+      nh3: null,
+      nh4: null,
+      pts: 92,
+      pas: 94,
+      finalScore: 92,
+      predicate: 'A',
+      passed: true,
+      version: 1,
+      updatedAt: '2026-12-01T00:00:00Z',
+    },
+  ];
+
+  const analytics = computeGradesAnalytics({ grades, students, classes });
+  assert.equal(analytics.stats.average, 92);
+  assert.equal(analytics.bySubject[0].dailyAvg, 90);
+  assert.equal(analytics.bySubject[0].ptsAvg, 92);
+  assert.equal(analytics.bySubject[0].pasAvg, 94);
+  assert.equal(analytics.byClass[0].className, 'X-1');
+  assert.equal(analytics.predicateDistribution.find((p) => p.predicate === 'A')?.count, 1);
+  assert.equal(analytics.predicateDistribution.find((p) => p.predicate === 'A')?.percentage, 100);
+});
+
+test('computeDashboardAnalytics filters KPI, donuts, and daily/monthly attendance by class, semester, and year', () => {
+  const teachers: Teacher[] = [
+    {
+      id: 'T1',
+      nip: '',
+      nuptk: '',
+      fullName: 'Pak Budi',
+      birthPlace: '',
+      birthDate: '',
+      gender: 'L',
+      address: '',
+      phone: '',
+      email: '',
+      lastEducation: 'S1',
+      employmentStatus: 'PNS',
+      subject: 'Matematika',
+      position: 'Guru',
+      photoUrl: '',
+      username: 'budi',
+      isActive: true,
+      version: 1,
+      updatedAt: '2026-07-01T00:00:00Z',
+    },
+  ];
+  const classes: SchoolClass[] = [
+    {
+      id: 'C1',
+      gradeLevel: 'X',
+      major: 'Merdeka',
+      name: 'X-1',
+      academicYear: '2026/2027',
+      capacity: 36,
+      homeroomTeacherId: 'T1',
+      version: 1,
+      updatedAt: '2026-07-01T00:00:00Z',
+    },
+    {
+      id: 'C2',
+      gradeLevel: 'XI',
+      major: 'IPA',
+      name: 'XI-1',
+      academicYear: '2025/2026',
+      capacity: 36,
+      homeroomTeacherId: '',
+      version: 1,
+      updatedAt: '2025-07-01T00:00:00Z',
+    },
+  ];
+  const mkStudent = (id: string, classId: string, gender: 'L' | 'P'): Student => ({
+    id,
+    nis: '',
+    nisn: '',
+    fullName: `Siswa ${id}`,
+    gender,
+    birthPlace: '',
+    birthDate: '',
+    address: '',
+    parentName: '',
+    parentPhone: '',
+    parentEmail: '',
+    classId,
+    entryYear: '2026',
+    status: 'Aktif',
+    photoUrl: '',
+    academicHistory: [],
+    version: 1,
+    updatedAt: '2026-07-01T00:00:00Z',
+  });
+  const students = [mkStudent('S1', 'C1', 'L'), mkStudent('S2', 'C2', 'P')];
+  const attendance: AttendanceRecord[] = [
+    {
+      id: 'S1_2026-10-05',
+      studentId: 'S1',
+      classId: 'C1',
+      date: '2026-10-05',
+      status: 'H',
+      note: '',
+      recordedBy: 'Admin',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      version: 1,
+      updatedAt: '2026-10-05T00:00:00Z',
+    },
+    {
+      id: 'S2_2026-02-10',
+      studentId: 'S2',
+      classId: 'C2',
+      date: '2026-02-10',
+      status: 'A',
+      note: '',
+      recordedBy: 'Admin',
+      academicYear: '2025/2026',
+      semester: 'Genap',
+      version: 1,
+      updatedAt: '2026-02-10T00:00:00Z',
+    },
+  ];
+  const grades: GradeRecord[] = [
+    {
+      id: 'G1',
+      studentId: 'S1',
+      classId: 'C1',
+      subject: 'Matematika',
+      teacherId: 'T1',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      nh1: 88,
+      nh2: null,
+      nh3: null,
+      nh4: null,
+      pts: 85,
+      pas: 90,
+      finalScore: 87.7,
+      predicate: 'B',
+      passed: true,
+      version: 1,
+      updatedAt: '2026-10-10T00:00:00Z',
+    },
+    {
+      id: 'G2',
+      studentId: 'S2',
+      classId: 'C2',
+      subject: 'Fisika',
+      teacherId: 'T1',
+      academicYear: '2025/2026',
+      semester: 'Genap',
+      nh1: 60,
+      nh2: null,
+      nh3: null,
+      nh4: null,
+      pts: 62,
+      pas: 64,
+      finalScore: 61.8,
+      predicate: 'D',
+      passed: false,
+      version: 1,
+      updatedAt: '2026-02-20T00:00:00Z',
+    },
+  ];
+
+  const all = computeDashboardAnalytics({
+    teachers,
+    classes,
+    students,
+    attendance,
+    grades,
+    activeYear: '2026/2027',
+    filters: { classId: 'ALL', semester: 'ALL', academicYear: 'ALL' },
+    today: '2026-10-05',
+  });
+  assert.equal(all.teacherCount, 1);
+  assert.equal(all.studentCount, 2);
+  assert.equal(all.classCount, 2);
+  assert.equal(all.attendanceStats.total, 2);
+  assert.equal(all.attendanceStats.presentRate, 50);
+  assert.equal(all.gradePassedCount, 1);
+  assert.equal(all.gradeFailedCount, 1);
+  assert.equal(all.dailyAttendance.length, 2);
+  assert.equal(all.monthlyAttendance.length, 2);
+
+  const filteredGanjilC1 = computeDashboardAnalytics({
+    teachers,
+    classes,
+    students,
+    attendance,
+    grades,
+    activeYear: '2026/2027',
+    filters: { classId: 'C1', semester: 'Ganjil', academicYear: '2026/2027' },
+    today: '2026-10-05',
+  });
+  assert.equal(filteredGanjilC1.studentCount, 1);
+  assert.equal(filteredGanjilC1.classCount, 1);
+  assert.equal(filteredGanjilC1.attendanceStats.H, 1);
+  assert.equal(filteredGanjilC1.attendanceStats.presentRate, 100);
+  assert.equal(filteredGanjilC1.gradePassedCount, 1);
+  assert.equal(filteredGanjilC1.gradeFailedCount, 0);
+  assert.equal(filteredGanjilC1.dailyAttendance.length, 1);
+  assert.equal(filteredGanjilC1.monthlyAttendance.length, 1);
+});
+
+test('attendance edit and delete helpers update records cleanly without duplicates', () => {
+  const initial = upsertAttendanceBatch([], [
+    {
+      studentId: 'SIS-1',
+      classId: 'CLS-1',
+      date: '2026-12-10',
+      status: 'H',
+      note: '',
+      recordedBy: 'Admin',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+    },
+    {
+      studentId: 'SIS-2',
+      classId: 'CLS-1',
+      date: '2026-12-10',
+      status: 'A',
+      note: 'Tanpa keterangan',
+      recordedBy: 'Admin',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+    },
+  ]);
+
+  const edited = updateAttendanceRecord(initial, {
+    id: 'SIS-2_2026-12-10',
+    date: '2026-12-11',
+    status: 'I',
+    note: 'Izin keluarga',
+    recordedBy: 'Admin',
+  });
+  assert.equal(edited.length, 2);
+  const moved = edited.find((r) => r.studentId === 'SIS-2');
+  assert.equal(moved?.id, 'SIS-2_2026-12-11');
+  assert.equal(moved?.status, 'I');
+  assert.equal(moved?.note, 'Izin keluarga');
+  assert.equal(moved?.version, 2);
+
+  const afterSingleDelete = deleteAttendanceRecords(edited, ['SIS-1_2026-12-10']);
+  assert.equal(afterSingleDelete.length, 1);
+  assert.equal(afterSingleDelete[0]?.studentId, 'SIS-2');
+
+  const afterDateDelete = deleteAttendanceByClassAndDate(afterSingleDelete, 'CLS-1', '2026-12-11');
+  assert.equal(afterDateDelete.length, 0);
+});
+
+test('computeDailyAverage uses 3 daily grade columns (NH1-NH3) in entered and all3 modes', () => {
+  assert.equal(computeDailyAverage({ nh1: 90, nh2: 75, nh3: null }, 'entered'), 82.5);
+  assert.equal(computeDailyAverage({ nh1: 90, nh2: 75, nh3: null }, 'all3'), 55);
+});
+
+test('buildOverallGradeReportRows computes H1-H3, PTS, PAS, finalScore, tied competition ranking, predicate, and remark', () => {
+  const sampleStudents: Student[] = [
+    {
+      id: 'S1',
+      nis: '101',
+      nisn: '',
+      fullName: 'Andi',
+      gender: 'L',
+      birthPlace: '',
+      birthDate: '',
+      address: '',
+      parentName: '',
+      parentPhone: '',
+      parentEmail: '',
+      classId: 'C1',
+      entryYear: '2026',
+      status: 'Aktif',
+      photoUrl: '',
+      academicHistory: [],
+      version: 1,
+      updatedAt: '',
+    },
+    {
+      id: 'S2',
+      nis: '102',
+      nisn: '',
+      fullName: 'Bima',
+      gender: 'L',
+      birthPlace: '',
+      birthDate: '',
+      address: '',
+      parentName: '',
+      parentPhone: '',
+      parentEmail: '',
+      classId: 'C1',
+      entryYear: '2026',
+      status: 'Aktif',
+      photoUrl: '',
+      academicHistory: [],
+      version: 1,
+      updatedAt: '',
+    },
+    {
+      id: 'S3',
+      nis: '103',
+      nisn: '',
+      fullName: 'Citra',
+      gender: 'P',
+      birthPlace: '',
+      birthDate: '',
+      address: '',
+      parentName: '',
+      parentPhone: '',
+      parentEmail: '',
+      classId: 'C1',
+      entryYear: '2026',
+      status: 'Aktif',
+      photoUrl: '',
+      academicHistory: [],
+      version: 1,
+      updatedAt: '',
+    },
+    {
+      id: 'S4',
+      nis: '104',
+      nisn: '',
+      fullName: 'Dina',
+      gender: 'P',
+      birthPlace: '',
+      birthDate: '',
+      address: '',
+      parentName: '',
+      parentPhone: '',
+      parentEmail: '',
+      classId: 'C1',
+      entryYear: '2026',
+      status: 'Aktif',
+      photoUrl: '',
+      academicHistory: [],
+      version: 1,
+      updatedAt: '',
+    },
+  ];
+  const sampleGrades: GradeRecord[] = [
+    {
+      id: 'G1',
+      studentId: 'S1',
+      classId: 'C1',
+      subject: 'Matematika',
+      teacherId: 'T1',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      nh1: 80,
+      nh2: 80,
+      nh3: 80,
+      pts: 80,
+      pas: 80,
+      finalScore: 80,
+      predicate: 'B',
+      passed: true,
+      version: 1,
+      updatedAt: '',
+    },
+    {
+      id: 'G2',
+      studentId: 'S2',
+      classId: 'C1',
+      subject: 'Matematika',
+      teacherId: 'T1',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      nh1: 90,
+      nh2: 92,
+      nh3: 94,
+      pts: 90,
+      pas: 92,
+      finalScore: 91.4,
+      predicate: 'A',
+      passed: true,
+      version: 1,
+      updatedAt: '',
+    },
+    {
+      id: 'G3',
+      studentId: 'S3',
+      classId: 'C1',
+      subject: 'Matematika',
+      teacherId: 'T1',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      nh1: 80,
+      nh2: 80,
+      nh3: 80,
+      pts: 80,
+      pas: 80,
+      finalScore: 80,
+      predicate: 'B',
+      passed: true,
+      version: 1,
+      updatedAt: '',
+    },
+  ];
+
+  const rows = buildOverallGradeReportRows({
+    students: sampleStudents,
+    grades: sampleGrades,
+    subject: 'Matematika',
+    academicYear: '2026/2027',
+    semester: 'Ganjil',
+  });
+
+  assert.equal(rows.length, 4);
+  assert.deepEqual(
+    rows.map((r) => ({ name: r.studentName, rank: r.ranking, finalScore: r.finalScore, pred: r.predicate })),
+    [
+      { name: 'Bima', rank: 1, finalScore: 91.4, pred: 'A' },
+      { name: 'Andi', rank: 2, finalScore: 80, pred: 'B' },
+      { name: 'Citra', rank: 3, finalScore: 80, pred: 'B' },
+      { name: 'Dina', rank: '-', finalScore: '-', pred: '-' },
+    ]
+  );
+  const numericRanks = rows.map((r) => r.ranking).filter((r): r is number => typeof r === 'number');
+  assert.equal(new Set(numericRanks).size, numericRanks.length);
+  assert.equal(rows[0]?.h1, 90);
+  assert.equal(rows[0]?.h2, 92);
+  assert.equal(rows[0]?.h3, 94);
+  assert.equal(rows[0]?.pts, 90);
+  assert.equal(rows[0]?.pas, 92);
+  assert.equal(rows[0]?.remark, 'Tuntas');
+  assert.equal(rows[3]?.remark, '-');
+});
 

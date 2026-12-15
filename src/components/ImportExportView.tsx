@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Download, FileSpreadsheet, Upload } from 'lucide-react';
+import { CheckCircle2, Download, FileSpreadsheet, Trash2, Upload } from 'lucide-react';
 import type { AppDatabase, AttendanceRecord, GradeRecord, SchoolClass, Student, Teacher } from '../types';
 import {
   buildStudentExportRow,
   buildStudentTemplateRow,
   computeFinalScoreAndPredicate,
   generateInternalId,
+  getNormRowVal,
   upsertAttendanceBatch,
   validateScoreInput,
   validateStudentImportRows,
@@ -58,30 +59,30 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
   }, [db.classes, exportClassId]);
 
   const templates: Record<DataCategory, Array<Record<string, string | number>>> = {
-    students: [buildStudentTemplateRow(db.classes[0]?.name ?? 'X Merdeka 1')],
+    students: [buildStudentTemplateRow(db.classes[0]?.name ?? 'X.1')],
     teachers: [
       { 'Nama Lengkap': 'Contoh Guru, S.Pd.', NIP: '199101012020011001', NUPTK: '', 'Jenis Kelamin': 'P', 'Mata Pelajaran': db.school.subjects[0] ?? 'Matematika', Jabatan: 'Guru Mapel', 'Status Kepegawaian': 'PNS', Email: 'contoh@sekolah.sch.id', 'No HP': '0812345678' },
     ],
     classes: [
-      { Tingkat: 'X', 'Nama Kelas': 'Kelas X. 1', Jurusan: 'Kurikulum Merdeka', 'Tahun Pelajaran': db.school.activeYear, Kapasitas: 36 },
+      { Tingkat: 'X', 'Nama Kelas': 'X.1', Jurusan: '', 'Tahun Pelajaran': db.school.activeYear, Kapasitas: 36 },
     ],
     grades: [
-      { 'Nama Siswa': db.students[0]?.fullName ?? 'Adinda Putri Maharani', Kelas: db.classes[0]?.name ?? 'X Merdeka 1', 'Mata Pelajaran': db.school.subjects[0] ?? 'Matematika', NH1: 85, NH2: 88, NH3: 84, NH4: 90, PTS: 86, PAS: 89 },
+      { 'Nama Siswa': db.students[0]?.fullName ?? 'Adinda Putri Maharani', Kelas: db.classes[0]?.name ?? 'X.1', 'Mata Pelajaran': db.school.subjects[0] ?? 'Matematika', NH1: 85, NH2: 88, NH3: 84, PTS: 86, PAS: 89 },
     ],
     attendance: [
-      { 'Nama Siswa': db.students[0]?.fullName ?? 'Adinda Putri Maharani', Kelas: db.classes[0]?.name ?? 'X Merdeka 1', Tanggal: new Date().toISOString().slice(0, 10), Status: 'H', Keterangan: '' },
+      { 'Nama Siswa': db.students[0]?.fullName ?? 'Adinda Putri Maharani', Kelas: db.classes[0]?.name ?? 'X.1', Tanggal: new Date().toISOString().slice(0, 10), Status: 'H', Keterangan: '' },
     ],
   };
 
-  const handleDownloadTemplate = (format: 'xlsx' | 'csv') => {
+  const handleDownloadTemplate = async (format: 'xlsx' | 'csv') => {
     if (format === 'xlsx') {
-      exportToExcel(`Template_${category}`, `Template_${category}.xlsx`, templates[category]);
+      await exportToExcel(`Template_${category}`, `Template_${category}.xlsx`, templates[category]);
     } else {
-      exportToCsv(`Template_${category}.csv`, templates[category]);
+      await exportToCsv(`Template_${category}.csv`, templates[category]);
     }
   };
 
-  const handleExportData = (format: 'xlsx' | 'csv') => {
+  const handleExportData = async (format: 'xlsx' | 'csv') => {
     let rows: Array<Record<string, string | number>> = [];
     const getClassName = (id: string) => db.classes.find((c) => c.id === id)?.name ?? '';
 
@@ -119,7 +120,6 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
           NH1: g.nh1 ?? '',
           NH2: g.nh2 ?? '',
           NH3: g.nh3 ?? '',
-          NH4: g.nh4 ?? '',
           PTS: g.pts ?? '',
           PAS: g.pas ?? '',
           'Nilai Akhir': g.finalScore,
@@ -138,10 +138,14 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
         }));
     }
 
+    if (rows.length === 0) {
+      rows = templates[category];
+    }
+
     if (format === 'xlsx') {
-      exportToExcel(`Export_${category}`, `Export_${category}_${db.school.activeYear.replace('/', '-')}.xlsx`, rows);
+      await exportToExcel(`Export_${category}`, `Export_${category}_${db.school.activeYear.replace('/', '-')}.xlsx`, rows);
     } else {
-      exportToCsv(`Export_${category}_${db.school.activeYear.replace('/', '-')}.csv`, rows);
+      await exportToCsv(`Export_${category}_${db.school.activeYear.replace('/', '-')}.csv`, rows);
     }
   };
 
@@ -180,8 +184,8 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
       let dup = 0;
 
       parsed.forEach((r, idx) => {
-        const name = String(r['Nama Lengkap'] ?? r['nama'] ?? '').trim();
-        const subj = String(r['Mata Pelajaran'] ?? r['subject'] ?? '').trim();
+        const name = getNormRowVal(r, ['Nama Lengkap', 'Nama Guru', 'Nama', 'nama', 'fullname', 'name']);
+        const subj = getNormRowVal(r, ['Mata Pelajaran', 'Mapel', 'subject', 'mapel']);
         if (!name || !subj) {
           errs.push({ rowNumber: idx + 2, name: name || '(Kosong)', reason: 'Nama Lengkap dan Mata Pelajaran wajib diisi.' });
           return;
@@ -194,19 +198,22 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
         existingNames.add(name.toLowerCase());
         ready.push({
           id: generateInternalId('GUR'),
-          nip: String(r['NIP'] ?? '').trim(),
-          nuptk: String(r['NUPTK'] ?? '').trim(),
+          nip: getNormRowVal(r, ['NIP', 'nip']),
+          nuptk: getNormRowVal(r, ['NUPTK', 'nuptk']),
           fullName: name,
           birthPlace: '',
           birthDate: '',
-          gender: String(r['Jenis Kelamin'] ?? 'L').startsWith('P') ? 'P' : 'L',
+          gender: getNormRowVal(r, ['Jenis Kelamin', 'Gender', 'gender']).toUpperCase().startsWith('P') ? 'P' : 'L',
           address: '',
-          phone: String(r['No HP'] ?? '').trim(),
-          email: String(r['Email'] ?? '').trim(),
+          phone: getNormRowVal(r, ['No HP', 'Telepon', 'Phone', 'phone', 'nohp']),
+          email: getNormRowVal(r, ['Email', 'email']),
           lastEducation: 'S1',
-          employmentStatus: 'PNS',
+          employmentStatus: (() => {
+            const val = getNormRowVal(r, ['Status Kepegawaian', 'Status', 'employmentStatus']);
+            return (['PNS', 'PPPK', 'GTY', 'Honorer'].includes(val) ? val : 'PNS') as Teacher['employmentStatus'];
+          })(),
           subject: subj,
-          position: String(r['Jabatan'] ?? 'Guru Mapel').trim(),
+          position: getNormRowVal(r, ['Jabatan', 'position']) || 'Guru Mapel',
           photoUrl: '',
           username: name.toLowerCase().replace(/[^a-z0-9]+/g, '.'),
           isActive: true,
@@ -223,15 +230,15 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
       let dup = 0;
 
       parsed.forEach((r, idx) => {
-        const lvl = String(r['Tingkat'] ?? '').trim().toUpperCase();
-        const classNameVal = String(r['Nama Kelas'] ?? r['nama kelas'] ?? r['Nama'] ?? r['name'] ?? '').trim();
-        const majorVal = String(r['Jurusan'] ?? '').trim();
+        const lvl = getNormRowVal(r, ['Tingkat', 'Level', 'gradeLevel', 'tingkat']).toUpperCase();
+        const classNameVal = getNormRowVal(r, ['Nama Kelas', 'Kelas', 'nama kelas', 'Nama', 'name']);
+        const majorVal = getNormRowVal(r, ['Jurusan', 'Major', 'major', 'jurusan']);
         if (!['X', 'XI', 'XII'].includes(lvl)) {
           errs.push({ rowNumber: idx + 2, name: classNameVal || '(Kosong)', reason: 'Tingkat kelas wajib X, XI, atau XII.' });
           return;
         }
         if (!classNameVal) {
-          errs.push({ rowNumber: idx + 2, name: '(Kosong)', reason: 'Nama Kelas wajib diisi (contoh: Kelas X. 1).' });
+          errs.push({ rowNumber: idx + 2, name: '(Kosong)', reason: 'Nama Kelas wajib diisi (contoh: X.1).' });
           return;
         }
         if (existingNames.has(classNameVal.toLowerCase())) {
@@ -240,13 +247,14 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
           return;
         }
         existingNames.add(classNameVal.toLowerCase());
+        const capStr = getNormRowVal(r, ['Kapasitas', 'Capacity', 'capacity', 'kapasitas']);
         ready.push({
           id: generateInternalId('CLS'),
           gradeLevel: lvl as 'X' | 'XI' | 'XII',
           major: majorVal,
           name: classNameVal,
-          academicYear: String(r['Tahun Pelajaran'] ?? db.school.activeYear).trim(),
-          capacity: Number(r['Kapasitas'] ?? 36) || 36,
+          academicYear: getNormRowVal(r, ['Tahun Pelajaran', 'Academic Year', 'academicYear']) || db.school.activeYear,
+          capacity: Number(capStr) || 36,
           homeroomTeacherId: '',
           version: 1,
           updatedAt: now,
@@ -258,24 +266,24 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
       const ready: GradeRecord[] = [];
       const errs: Array<{ rowNumber: number; name: string; reason: string }> = [];
       parsed.forEach((r, idx) => {
-        const sName = String(r['Nama Siswa'] ?? '').trim();
-        const subj = String(r['Mata Pelajaran'] ?? '').trim();
+        const sName = getNormRowVal(r, ['Nama Siswa', 'Nama', 'studentName', 'nama']);
+        const subj = getNormRowVal(r, ['Mata Pelajaran', 'Mapel', 'subject', 'mapel']);
         const st = db.students.find((s) => s.fullName.toLowerCase() === sName.toLowerCase());
         if (!st || !subj) {
           errs.push({ rowNumber: idx + 2, name: sName || '(Kosong)', reason: 'Siswa tidak ditemukan atau Mapel kosong.' });
           return;
         }
-        const parseScore = (v: unknown) => {
-          const check = validateScoreInput(v);
+        const parseScore = (key: string) => {
+          const val = getNormRowVal(r, [key]);
+          const check = validateScoreInput(val);
           return check.valid ? check.parsed : null;
         };
-        const nh1 = parseScore(r['NH1']);
-        const nh2 = parseScore(r['NH2']);
-        const nh3 = parseScore(r['NH3']);
-        const nh4 = parseScore(r['NH4']);
-        const pts = parseScore(r['PTS']);
-        const pas = parseScore(r['PAS']);
-        const calc = computeFinalScoreAndPredicate({ nh1, nh2, nh3, nh4, pts, pas }, db.school.gradingFormula);
+        const nh1 = parseScore('NH1');
+        const nh2 = parseScore('NH2');
+        const nh3 = parseScore('NH3');
+        const pts = parseScore('PTS');
+        const pas = parseScore('PAS');
+        const calc = computeFinalScoreAndPredicate({ nh1, nh2, nh3, pts, pas }, db.school.gradingFormula);
         ready.push({
           id: `${st.id}_${subj}_${db.school.activeYear}_${db.school.activeSemester}`,
           studentId: st.id,
@@ -284,7 +292,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
           teacherId: '',
           academicYear: db.school.activeYear,
           semester: db.school.activeSemester,
-          nh1, nh2, nh3, nh4, pts, pas,
+          nh1, nh2, nh3, pts, pas,
           finalScore: calc.finalScore,
           predicate: calc.predicate,
           passed: calc.passed,
@@ -306,9 +314,9 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
       }> = [];
       const errs: Array<{ rowNumber: number; name: string; reason: string }> = [];
       parsed.forEach((r, idx) => {
-        const sName = String(r['Nama Siswa'] ?? '').trim();
-        const date = String(r['Tanggal'] ?? '').trim();
-        const status = String(r['Status'] ?? 'H').trim().toUpperCase();
+        const sName = getNormRowVal(r, ['Nama Siswa', 'Nama', 'studentName', 'nama']);
+        const date = getNormRowVal(r, ['Tanggal', 'Date', 'date', 'tanggal']);
+        const status = getNormRowVal(r, ['Status', 'status']).toUpperCase() || 'H';
         const st = db.students.find((s) => s.fullName.toLowerCase() === sName.toLowerCase());
         if (!st || !date || !['H', 'S', 'I', 'A', 'T'].includes(status)) {
           errs.push({ rowNumber: idx + 2, name: sName || '(Kosong)', reason: 'Siswa, tanggal, atau status (H/S/I/A/T) tidak valid.' });
@@ -319,7 +327,7 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
           classId: st.classId,
           date,
           status: status as 'H' | 'S' | 'I' | 'A' | 'T',
-          note: String(r['Keterangan'] ?? ''),
+          note: getNormRowVal(r, ['Keterangan', 'Note', 'note', 'keterangan']),
           recordedBy: 'Import Excel/CSV',
           academicYear: db.school.activeYear,
           semester: db.school.activeSemester,
@@ -452,9 +460,27 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
 
         {/* Import Section */}
         <section className="glass-surface rounded-2xl p-6 space-y-4">
-          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-            Import & Validasi File (.XLSX / .CSV)
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Import & Validasi File (.XLSX / .CSV)
+            </h2>
+            {(fileName || previewSummary || parseError || commitMessage) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFileName('');
+                  setRawRows([]);
+                  setPreviewSummary(null);
+                  setParseError('');
+                  setCommitMessage('');
+                }}
+                className="px-3 py-1.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Kosongkan Pratinjau</span>
+              </button>
+            )}
+          </div>
           {!canWrite ? (
             <p className="text-sm text-amber-600">Akun Anda tidak memiliki izin melakukan import data master.</p>
           ) : (
@@ -465,7 +491,12 @@ export const ImportExportView: React.FC<ImportExportViewProps> = ({
                   {fileName ? `File dipilih: ${fileName}` : 'Pilih File .xlsx atau .csv untuk Preview & Validasi'}
                 </span>
                 <span className="text-xs text-slate-500">Data akan divalidasi dan dideteksi duplikatnya sebelum disimpan.</span>
-                <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFileSelect} className="hidden" />
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+                  onChange={handleFileSelect}
+                  className="hidden"
+                />
               </label>
 
               {commitMessage && (

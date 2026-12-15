@@ -15,29 +15,281 @@ import {
   WidthType,
 } from 'docx';
 import mammoth from 'mammoth';
-import type { LessonDocCategory, SchoolIdentity } from '../types';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import type { LessonDocCategory, ReportSignatureConfig, SchoolIdentity } from '../types';
 
-function triggerDownload(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+export interface DownloadResult {
+  ok: boolean;
+  mode: 'native' | 'web';
+  fileName: string;
+  savedLocation?: string;
+  error?: string;
 }
 
-export function exportToExcel(
+export interface NativeDownloadBridge {
+  isNativePlatform: () => boolean;
+  writeDocumentsFile?: (fileName: string, base64Data: string) => Promise<string>;
+  writeCacheFile: (fileName: string, base64Data: string) => Promise<string>;
+  shareFile: (options: { fileName: string; uri: string }) => Promise<void>;
+}
+
+export function sanitizeFileName(fileName: string): string {
+  const trimmed = (fileName || 'dokumen').trim();
+  const cleaned = trimmed
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || 'dokumen';
+}
+
+export async function blobToBase64(blob: Blob): Promise<string> {
+  const buffer = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+function emitDownloadFeedback(message: string, tone: 'success' | 'error' | 'info', fileName: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent('app:download-feedback', {
+        detail: { message, tone, fileName },
+      })
+    );
+  } catch {
+    // Ignore custom event dispatch errors in restricted environments
+  }
+}
+
+function isShareCanceledError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /cancel/i.test(msg);
+}
+
+const defaultNativeBridge: NativeDownloadBridge = {
+  isNativePlatform: () => {
+    try {
+      return Capacitor.isNativePlatform();
+    } catch {
+      return false;
+    }
+  },
+  writeDocumentsFile: async (fileName: string, base64Data: string) => {
+    const res = await Filesystem.writeFile({
+      path: `GURU-ADMIN-PRO/${fileName}`,
+      data: base64Data,
+      directory: Directory.Documents,
+      recursive: true,
+    });
+    return res.uri;
+  },
+  writeCacheFile: async (fileName: string, base64Data: string) => {
+    const res = await Filesystem.writeFile({
+      path: fileName,
+      data: base64Data,
+      directory: Directory.Cache,
+      recursive: true,
+    });
+    return res.uri;
+  },
+  shareFile: async ({ fileName, uri }) => {
+    await Share.share({
+      title: fileName,
+      text: `File ${fileName} dari GURU ADMIN PRO`,
+      files: [uri],
+      dialogTitle: `Simpan atau Buka ${fileName}`,
+    });
+  },
+};
+
+function triggerWebBlobDownload(blob: Blob, safeName: string): void {
+  try {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = safeName;
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(() => {
+      link.remove();
+    }, 1500);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (err) {
+    console.warn('Direct link download blocked or failed, using data URI fallback:', err);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      const fallbackLink = document.createElement('a');
+      fallbackLink.href = dataUrl;
+      fallbackLink.download = safeName;
+      fallbackLink.rel = 'noopener';
+      fallbackLink.textContent = `Klik untuk mengunduh ${safeName}`;
+      fallbackLink.style.cssText =
+        'position:fixed;top:20px;right:20px;z-index:9999;background:#2563eb;color:#fff;padding:12px 20px;border-radius:8px;font-family:sans-serif;font-weight:bold;box-shadow:0 4px 12px rgba(0,0,0,0.3);';
+      document.body.appendChild(fallbackLink);
+      fallbackLink.click();
+      setTimeout(() => fallbackLink.remove(), 12000);
+    };
+    reader.readAsDataURL(blob);
+  }
+}
+
+const BLOCKED_HTML_TAGS = new Set([
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'svg',
+  'math',
+  'form',
+  'input',
+  'textarea',
+  'select',
+  'button',
+  'link',
+  'meta',
+  'base',
+  'noscript',
+]);
+
+function isUnsafeUri(value: string): boolean {
+  const normalized = value.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+  return (
+    normalized.startsWith('javascript:') ||
+    normalized.startsWith('vbscript:') ||
+    normalized.startsWith('data:text/html')
+  );
+}
+
+export function sanitizeHtmlPreview(rawHtml: string): string {
+  if (!rawHtml || typeof rawHtml !== 'string') return '';
+
+  if (typeof DOMParser !== 'undefined') {
+    try {
+      const parsed = new DOMParser().parseFromString(rawHtml, 'text/html');
+      const walkAndClean = (root: Element) => {
+        const children = Array.from(root.children);
+        for (const el of children) {
+          const tag = el.tagName.toLowerCase();
+          if (BLOCKED_HTML_TAGS.has(tag)) {
+            el.remove();
+            continue;
+          }
+          for (const attr of Array.from(el.attributes)) {
+            const name = attr.name.toLowerCase();
+            if (name.startsWith('on') || name === 'srcdoc') {
+              el.removeAttribute(attr.name);
+              continue;
+            }
+            if ((name === 'href' || name === 'src' || name === 'xlink:href' || name === 'action') && isUnsafeUri(attr.value)) {
+              el.removeAttribute(attr.name);
+            }
+          }
+          walkAndClean(el);
+        }
+      };
+      walkAndClean(parsed.body);
+      return parsed.body.innerHTML;
+    } catch {
+      // Fall through to regex sanitization if DOMParser is unavailable or fails
+    }
+  }
+
+  return rawHtml
+    .replace(/<(script|style|iframe|object|embed|svg|math|form|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|style|iframe|object|embed|svg|math|form|input|textarea|select|button|link|meta|base|noscript)\b[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s+srcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s+(href|src|action)\s*=\s*(["'])\s*(?:javascript|vbscript|data:text\/html)[^"']*\2/gi, '');
+}
+
+export async function executeDownloadWithDeps(
+  blob: Blob,
+  fileName: string,
+  bridge: NativeDownloadBridge,
+  webDownloader: (b: Blob, name: string) => void = triggerWebBlobDownload
+): Promise<DownloadResult> {
+  const safeName = sanitizeFileName(fileName);
+
+  if (bridge.isNativePlatform()) {
+    try {
+      const base64Data = await blobToBase64(blob);
+      let savedLocation = '';
+
+      if (bridge.writeDocumentsFile) {
+        try {
+          await bridge.writeDocumentsFile(safeName, base64Data);
+          savedLocation = `Documents/GURU-ADMIN-PRO/${safeName}`;
+        } catch {
+          // Android 10 or restricted storage may disallow public Documents write; Cache + Share still works
+        }
+      }
+
+      const cacheUri = await bridge.writeCacheFile(safeName, base64Data);
+      try {
+        await bridge.shareFile({ fileName: safeName, uri: cacheUri });
+      } catch (shareErr) {
+        if (!isShareCanceledError(shareErr) && !savedLocation) {
+          throw shareErr;
+        }
+      }
+
+      const msg = savedLocation
+        ? `File tersimpan di ${savedLocation}`
+        : `File ${safeName} siap dibuka atau disimpan.`;
+      emitDownloadFeedback(msg, 'success', safeName);
+      return {
+        ok: true,
+        mode: 'native',
+        fileName: safeName,
+        savedLocation: savedLocation || cacheUri,
+      };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Gagal menyimpan file di perangkat.';
+      emitDownloadFeedback(`Gagal mengunduh ${safeName}: ${errorMsg}`, 'error', safeName);
+      return {
+        ok: false,
+        mode: 'native',
+        fileName: safeName,
+        error: errorMsg,
+      };
+    }
+  }
+
+  webDownloader(blob, safeName);
+  emitDownloadFeedback(`File ${safeName} berhasil diunduh.`, 'success', safeName);
+  return {
+    ok: true,
+    mode: 'web',
+    fileName: safeName,
+  };
+}
+
+export async function downloadBlob(blob: Blob, fileName: string): Promise<DownloadResult> {
+  return executeDownloadWithDeps(blob, fileName, defaultNativeBridge);
+}
+
+export async function exportToExcel(
   sheetName: string,
   fileName: string,
   rows: Array<Record<string, string | number>>
-): void {
+): Promise<DownloadResult> {
   const worksheet = XLSX.utils.json_to_sheet(rows);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName.slice(0, 31));
   const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
-  triggerDownload(
+  return downloadBlob(
     new Blob([buffer], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     }),
@@ -45,10 +297,13 @@ export function exportToExcel(
   );
 }
 
-export function exportToCsv(fileName: string, rows: Array<Record<string, string | number>>): void {
+export async function exportToCsv(
+  fileName: string,
+  rows: Array<Record<string, string | number>>
+): Promise<DownloadResult> {
   const worksheet = XLSX.utils.json_to_sheet(rows);
   const csv = '\uFEFF' + XLSX.utils.sheet_to_csv(worksheet);
-  triggerDownload(
+  return downloadBlob(
     new Blob([csv], { type: 'text/csv;charset=utf-8;' }),
     fileName.endsWith('.csv') ? fileName : `${fileName}.csv`
   );
@@ -88,14 +343,17 @@ export async function exportOfficialPdf(options: {
   rows: Array<Array<string | number>>;
   fileName: string;
   preparedBy?: string;
-}): Promise<void> {
+  signature?: Partial<ReportSignatureConfig>;
+}): Promise<DownloadResult> {
   const doc = new jsPDF({ orientation: options.headers.length > 7 ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
 
   const logoData = await imageUrlToDataUrl(options.school.logoUrl);
   if (logoData) {
     try {
-      doc.addImage(logoData, 'JPEG', 14, 10, 20, 20);
+      const imgType = logoData.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+      doc.addImage(logoData, imgType, 14, 10, 20, 20);
     } catch {
       // Fallback safely if custom uploaded image format differs
     }
@@ -141,25 +399,79 @@ export async function exportOfficialPdf(options: {
     alternateRowStyles: { fillColor: [241, 245, 249] },
   });
 
-  const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 120;
-  const sigY = Math.min(finalY + 14, doc.internal.pageSize.getHeight() - 36);
-  const dateLabel = new Date().toLocaleDateString('id-ID', {
+  const savedSig = options.school.reportSignature;
+  const sigCity = options.signature?.city ?? savedSig?.city ?? (options.school.reportFooterCity || options.school.city);
+  const defaultDate = new Date().toLocaleDateString('id-ID', {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
   });
+  const sigDate = (options.signature?.dateLabel ?? savedSig?.dateLabel ?? '').trim() || defaultDate;
+  const leftTopText = options.signature?.leftTopText ?? savedSig?.leftTopText ?? 'Mengetahui,';
+  const leftTitle = options.signature?.leftTitle ?? savedSig?.leftTitle ?? 'Kepala Sekolah';
+  const leftName = options.signature?.leftName ?? savedSig?.leftName ?? options.school.principalName;
+  const leftNip = options.signature?.leftNip ?? savedSig?.leftNip ?? (options.school.principalNip || '-');
+  const leftSigUrl = options.signature?.leftSignatureUrl ?? savedSig?.leftSignatureUrl ?? '';
 
-  doc.setFontSize(9);
-  doc.text(`${options.school.reportFooterCity || options.school.city}, ${dateLabel}`, pageWidth - 65, sigY);
-  doc.text('Mengetahui, Kepala Sekolah', 20, sigY + 5);
-  doc.text(options.preparedBy ? 'Guru / Penyusun' : 'Administrator Akademik', pageWidth - 65, sigY + 5);
-  doc.setFont('helvetica', 'bold');
-  doc.text(options.school.principalName, 20, sigY + 24);
-  doc.text(options.preparedBy || 'Admin Sekolah', pageWidth - 65, sigY + 24);
+  const rightTitle =
+    options.signature?.rightTitle ??
+    savedSig?.rightTitle ??
+    (options.preparedBy ? 'Penyusun Laporan' : 'Administrator Akademik');
+  const rightName =
+    options.signature?.rightName ?? savedSig?.rightName ?? (options.preparedBy || 'Admin Sekolah');
+  const rightNip = options.signature?.rightNip ?? savedSig?.rightNip ?? '-';
+  const rightSigUrl = options.signature?.rightSignatureUrl ?? savedSig?.rightSignatureUrl ?? '';
+
+  const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 120;
+  let sigY = finalY + 12;
+  if (sigY + 42 > pageHeight - 10) {
+    doc.addPage();
+    sigY = 22;
+  }
+
+  const leftX = 20;
+  const rightX = pageWidth - 78;
+
   doc.setFont('helvetica', 'normal');
-  doc.text(`NIP. ${options.school.principalNip || '-'}`, 20, sigY + 29);
+  doc.setFontSize(9);
+  doc.text(leftTopText, leftX, sigY);
+  doc.text(`${sigCity}, ${sigDate}`, rightX, sigY);
+  doc.text(leftTitle, leftX, sigY + 5);
+  doc.text(rightTitle, rightX, sigY + 5);
 
-  doc.save(options.fileName.endsWith('.pdf') ? options.fileName : `${options.fileName}.pdf`);
+  if (leftSigUrl) {
+    const leftData = await imageUrlToDataUrl(leftSigUrl);
+    if (leftData) {
+      try {
+        const imgType = leftData.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+        doc.addImage(leftData, imgType, leftX, sigY + 7, 34, 15);
+      } catch {
+        // Ignore invalid signature image
+      }
+    }
+  }
+  if (rightSigUrl) {
+    const rightData = await imageUrlToDataUrl(rightSigUrl);
+    if (rightData) {
+      try {
+        const imgType = rightData.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+        doc.addImage(rightData, imgType, rightX, sigY + 7, 34, 15);
+      } catch {
+        // Ignore invalid signature image
+      }
+    }
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.text(leftName, leftX, sigY + 26);
+  doc.text(rightName, rightX, sigY + 26);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`NIP. ${leftNip || '-'}`, leftX, sigY + 31);
+  doc.text(`NIP. ${rightNip || '-'}`, rightX, sigY + 31);
+
+  const pdfFileName = options.fileName.endsWith('.pdf') ? options.fileName : `${options.fileName}.pdf`;
+  const pdfBlob = doc.output('blob');
+  return downloadBlob(pdfBlob, pdfFileName);
 }
 
 export async function exportWordDocument(options: {
@@ -170,7 +482,8 @@ export async function exportWordDocument(options: {
   rows?: Array<Array<string | number>>;
   paragraphs?: string[];
   fileName: string;
-}): Promise<void> {
+  signature?: Partial<ReportSignatureConfig>;
+}): Promise<DownloadResult> {
   const children: Array<Paragraph | Table> = [
     new Paragraph({
       alignment: AlignmentType.CENTER,
@@ -255,27 +568,79 @@ export async function exportWordDocument(options: {
     );
   }
 
+  const savedSig = options.school.reportSignature;
+  const sigCity = options.signature?.city ?? savedSig?.city ?? (options.school.reportFooterCity || options.school.city);
+  const defaultDate = new Date().toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const sigDate = (options.signature?.dateLabel ?? savedSig?.dateLabel ?? '').trim() || defaultDate;
+  const leftTopText = options.signature?.leftTopText ?? savedSig?.leftTopText ?? 'Mengetahui,';
+  const leftTitle = options.signature?.leftTitle ?? savedSig?.leftTitle ?? 'Kepala Sekolah';
+  const leftName = options.signature?.leftName ?? savedSig?.leftName ?? options.school.principalName;
+  const leftNip = options.signature?.leftNip ?? savedSig?.leftNip ?? (options.school.principalNip || '-');
+  const rightTitle = options.signature?.rightTitle ?? savedSig?.rightTitle ?? 'Penyusun Laporan';
+  const rightName = options.signature?.rightName ?? savedSig?.rightName ?? 'Administrator Akademik';
+  const rightNip = options.signature?.rightNip ?? savedSig?.rightNip ?? '-';
+
+  const noBorder = {
+    top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+    bottom: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+    left: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+    right: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+  };
+
   children.push(new Paragraph({ text: '' }));
   children.push(
-    new Paragraph({
-      alignment: AlignmentType.RIGHT,
-      children: [
-        new TextRun({
-          text: `${options.school.reportFooterCity || options.school.city}, ${new Date().toLocaleDateString('id-ID')}`,
-          size: 20,
+    new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      rows: [
+        new TableRow({
+          children: [
+            new TableCell({
+              borders: noBorder,
+              children: [
+                new Paragraph({ children: [new TextRun({ text: leftTopText, size: 20 })] }),
+                new Paragraph({ children: [new TextRun({ text: leftTitle, size: 20 })] }),
+                new Paragraph({ text: '' }),
+                new Paragraph({ text: '' }),
+                new Paragraph({ children: [new TextRun({ text: leftName, bold: true, size: 20 })] }),
+                new Paragraph({ children: [new TextRun({ text: `NIP. ${leftNip || '-'}`, size: 18 })] }),
+              ],
+            }),
+            new TableCell({
+              borders: noBorder,
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  children: [new TextRun({ text: `${sigCity}, ${sigDate}`, size: 20 })],
+                }),
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  children: [new TextRun({ text: rightTitle, size: 20 })],
+                }),
+                new Paragraph({ text: '' }),
+                new Paragraph({ text: '' }),
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  children: [new TextRun({ text: rightName, bold: true, size: 20 })],
+                }),
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  children: [new TextRun({ text: `NIP. ${rightNip || '-'}`, size: 18 })],
+                }),
+              ],
+            }),
+          ],
         }),
       ],
-    })
-  );
-  children.push(
-    new Paragraph({
-      children: [new TextRun({ text: `Mengetahui, Kepala Sekolah: ${options.school.principalName} (NIP. ${options.school.principalNip})`, size: 20 })],
     })
   );
 
   const doc = new Document({ sections: [{ children }] });
   const blob = await Packer.toBlob(doc);
-  triggerDownload(blob, options.fileName.endsWith('.docx') ? options.fileName : `${options.fileName}.docx`);
+  return downloadBlob(blob, options.fileName.endsWith('.docx') ? options.fileName : `${options.fileName}.docx`);
 }
 
 export async function parseDocxFile(file: File): Promise<{ html: string; text: string }> {
@@ -284,7 +649,7 @@ export async function parseDocxFile(file: File): Promise<{ html: string; text: s
     mammoth.convertToHtml({ arrayBuffer }),
     mammoth.extractRawText({ arrayBuffer }),
   ]);
-  return { html: htmlRes.value, text: textRes.value };
+  return { html: sanitizeHtmlPreview(htmlRes.value), text: textRes.value };
 }
 
 export async function downloadLessonDocTemplate(params: {
@@ -292,9 +657,9 @@ export async function downloadLessonDocTemplate(params: {
   school: SchoolIdentity;
   subject: string;
   teacherName: string;
-}): Promise<void> {
+}): Promise<DownloadResult> {
   const { category, school, subject, teacherName } = params;
-  await exportWordDocument({
+  return exportWordDocument({
     school,
     title: `TEMPLATE ${category.toUpperCase()}`,
     subtitle: `Mata Pelajaran: ${subject} · Tahun Pelajaran ${school.activeYear} · Semester ${school.activeSemester}`,

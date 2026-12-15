@@ -21,7 +21,8 @@ export type NavSection =
   | 'reports'
   | 'master-data'
   | 'import-export'
-  | 'settings';
+  | 'settings'
+  | 'developer-tools';
 
 export interface MasterSheetBinding {
   spreadsheetId: string;
@@ -39,10 +40,24 @@ export interface GradingFormula {
   ptsWeight: number;   // e.g. 30
   pasWeight: number;   // e.g. 30
   kkm: number;         // e.g. 75
-  dailyMode: 'entered' | 'all4';
+  dailyMode: 'entered' | 'all3' | 'all4';
   predicateA: number;  // >= 90
   predicateB: number;  // >= 80
   predicateC: number;  // >= 70
+}
+
+export interface ReportSignatureConfig {
+  city: string;
+  dateLabel?: string;
+  leftTopText: string;
+  leftTitle: string;
+  leftName: string;
+  leftNip: string;
+  leftSignatureUrl?: string;
+  rightTitle: string;
+  rightName: string;
+  rightNip: string;
+  rightSignatureUrl?: string;
 }
 
 export interface SchoolIdentity {
@@ -71,6 +86,7 @@ export interface SchoolIdentity {
   subjects: string[];
   attendanceLateNoteRequired: boolean;
   reportFooterCity: string;
+  reportSignature?: ReportSignatureConfig;
   version: number;
   updatedAt: string;
 }
@@ -207,7 +223,7 @@ export interface GradeRecord {
   nh1: number | null;
   nh2: number | null;
   nh3: number | null;
-  nh4: number | null;
+  nh4?: number | null;
   pts: number | null;
   pas: number | null;
   finalScore: number;
