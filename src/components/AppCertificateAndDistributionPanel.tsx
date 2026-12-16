@@ -32,6 +32,7 @@ export interface PublicDistributionInfo {
   alias: string | null;
   certificatePem: string | null;
   apkDownloadUrl: string | null;
+  adiRegistrationProperties?: string | null;
   releaseNotes: string | null;
   updatedAt: string | null;
   hasDirectApkFile: boolean;
@@ -40,6 +41,8 @@ export interface PublicDistributionInfo {
   hasPublicCert: boolean;
   certificateUrl: string | null;
   assetLinksUrl: string;
+  hasAdiRegistration?: boolean;
+  adiRegistrationUrl?: string;
 }
 
 interface GeneratedCertBundle {
@@ -136,6 +139,7 @@ export const AppCertificateAndDistributionPanel: React.FC<
   const [pubSubject, setPubSubject] = useState('');
   const [pubAlias, setPubAlias] = useState('');
   const [pubCertPem, setPubCertPem] = useState('');
+  const [pubAdiProps, setPubAdiProps] = useState('');
   const [pubNotes, setPubNotes] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [publishMsg, setPublishMsg] = useState('');
@@ -162,6 +166,7 @@ export const AppCertificateAndDistributionPanel: React.FC<
       setPubSubject(data.subject || '');
       setPubAlias(data.alias || '');
       setPubCertPem(data.certificatePem || '');
+      setPubAdiProps(data.adiRegistrationProperties || '');
       setPubNotes(data.releaseNotes || '');
     } catch {
       // Offline / static environment fallback
@@ -505,6 +510,7 @@ export const AppCertificateAndDistributionPanel: React.FC<
           subject: pubSubject.trim(),
           alias: pubAlias.trim(),
           certificatePem: pubCertPem.trim(),
+          adiRegistrationProperties: pubAdiProps.trim(),
           releaseNotes: pubNotes.trim(),
         }),
       });
@@ -523,7 +529,7 @@ export const AppCertificateAndDistributionPanel: React.FC<
       }
       setDistribution(data.distribution);
       setPublishMsg(
-        'Sertifikat publik dan link distribusi berhasil dipublikasikan ke server (/.well-known/assetlinks.json & /api/public/distribution).',
+        'Sertifikat publik, link distribusi, dan verifikasi ADI berhasil dipublikasikan ke server (/.well-known/assetlinks.json, /.well-known/adi-registration.properties & /api/public/distribution).',
       );
       onNotify?.('Distribusi publik & sertifikat berhasil diperbarui.');
     } catch (err) {
@@ -654,6 +660,17 @@ export const AppCertificateAndDistributionPanel: React.FC<
                   <span>assetlinks.json</span>
                 </a>
               )}
+              {distribution?.hasAdiRegistration && (
+                <a
+                  href="/.well-known/adi-registration.properties"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-500/20"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>adi-registration.properties</span>
+                </a>
+              )}
             </div>
 
             {!distribution?.effectiveDownloadUrl && (
@@ -685,6 +702,36 @@ export const AppCertificateAndDistributionPanel: React.FC<
               </div>
             )}
           </div>
+        </div>
+
+        {/* Google Play Protect & Public Distribution Guidance */}
+        <div className="rounded-xl p-4 bg-blue-500/10 border border-blue-500/25 space-y-2 text-xs text-slate-700 dark:text-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span>Cara Mengatasi Blokir &ldquo;Developer Tidak Terverifikasi&rdquo; (Google Play Protect)</span>
+            </p>
+            <a
+              href="https://play.google.com/console"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1"
+            >
+              <span>Buka Google Play Console</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+          <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+            Sertifikat lokal atau generator tidak otomatis mendaftarkan aplikasi ke database Google. Agar semua orang dapat memasang tanpa blokir keamanan Android, pilih salah satu jalur resmi berikut:
+          </p>
+          <ol className="list-decimal pl-4 space-y-1 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
+            <li>
+              <strong>Sebarkan via Web / PWA (Bebas Blokir Play Protect):</strong> Gunakan tombol <strong>Publish</strong> untuk mendapatkan URL publik, lalu bagikan link tersebut agar guru dan pengguna bisa klik <strong>Install App</strong> langsung dari Chrome/Safari tanpa perlu memasang file <code className="font-mono">.apk</code>.
+            </li>
+            <li>
+              <strong>Daftarkan ke Google Play Console / Android Developer Console (untuk APK &amp; Play Store):</strong> Login ke akun developer Google Anda, daftarkan Package ID <code className="font-mono font-semibold">id.sch.guruadminpro.app</code> beserta <strong>SHA-256</strong> aktif, lalu tempel token resmi <code className="font-mono">adi-registration.properties</code> dari Google ke kolom Publikasi Server di bawah (tayang di <code className="font-mono">/.well-known/adi-registration.properties</code>) atau unggah file <code className="font-mono">GURU-ADMIN-PRO.aab</code> hasil build GitHub Actions ke Google Play Store.
+            </li>
+          </ol>
         </div>
       </div>
 
@@ -948,14 +995,14 @@ export const AppCertificateAndDistributionPanel: React.FC<
                   <span>File Kepemilikan Google Play / ADI (adi-registration.properties)</span>
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Tempel token dari Google Android Developer Console, atau langsung klik Unduh untuk membuat file template <span className="font-mono">adi-registration.properties</span>.
+                  Tempel token verifikasi <strong>asli</strong> yang diterbitkan oleh Google Play Console / Android Developer Console. Tombol <em>Isi Contoh Template</em> hanya membuat kerangka komentar agar Anda tahu formatnya.
                 </p>
                 <textarea
                   rows={3}
                   value={adiSnippet}
                   onChange={(e) => setAdiSnippet(e.target.value)}
                   spellCheck={false}
-                  placeholder="Tempel isi adi-registration.properties dari Google Android Developer Console (opsional)..."
+                  placeholder="Tempel isi adi-registration.properties asli dari Google Android Developer Console..."
                   className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300/70 dark:border-slate-700 text-xs font-mono"
                 />
                 <div className="flex flex-wrap items-center gap-2">
@@ -972,7 +1019,7 @@ export const AppCertificateAndDistributionPanel: React.FC<
                     onClick={handleFillAdiTemplate}
                     className="px-3 py-1.5 rounded-lg border border-slate-300/70 dark:border-slate-700 text-xs font-semibold hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
                   >
-                    Isi Template Otomatis
+                    Isi Contoh Template
                   </button>
                 </div>
               </div>
@@ -1392,6 +1439,24 @@ export const AppCertificateAndDistributionPanel: React.FC<
                     value={pubCertPem}
                     onChange={(e) => setPubCertPem(e.target.value)}
                     placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----"
+                    className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300/70 dark:border-slate-700 text-[11px] font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="pub-adi"
+                    className="block text-[11px] font-semibold mb-1"
+                  >
+                    Token Kepemilikan Google ADI (<span className="font-mono">/.well-known/adi-registration.properties</span>) (Opsional)
+                  </label>
+                  <textarea
+                    id="pub-adi"
+                    rows={2}
+                    value={pubAdiProps}
+                    onChange={(e) => setPubAdiProps(e.target.value)}
+                    spellCheck={false}
+                    placeholder="id.sch.guruadminpro.app=<TOKEN_RESMI_DARI_GOOGLE_PLAY_CONSOLE>"
                     className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300/70 dark:border-slate-700 text-[11px] font-mono"
                   />
                 </div>

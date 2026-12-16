@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createSeedDatabase } from '../data/seed';
 import type {
   ActivityLog,
@@ -51,6 +51,9 @@ function loadInitialDb(): AppDatabase {
       ...parsed,
       school: { ...parsed.school, subjects: syncedSubjects },
       users: reconciledUsers,
+      extracurricularAssignments: Array.isArray(parsed.extracurricularAssignments)
+        ? parsed.extracurricularAssignments
+        : [],
     };
   } catch {
     return createSeedDatabase();
@@ -111,13 +114,46 @@ export function useAppDatabase() {
     }, 3600);
   }, []);
 
+  const latestDbRef = useRef<AppDatabase>(db);
+  latestDbRef.current = db;
+  const dirtyDbRef = useRef(false);
+
   useEffect(() => {
-    try {
-      localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(db));
-    } catch {
-      // Ignore quota exceeded on large attachments
-    }
+    dirtyDbRef.current = true;
+    const timer = window.setTimeout(() => {
+      dirtyDbRef.current = false;
+      try {
+        localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(latestDbRef.current));
+      } catch {
+        // Ignore quota exceeded on large attachments
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [db]);
+
+  useEffect(() => {
+    const flushPendingDb = () => {
+      if (!dirtyDbRef.current) return;
+      dirtyDbRef.current = false;
+      try {
+        localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(latestDbRef.current));
+      } catch {
+        // Ignore quota exceeded
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushPendingDb();
+    };
+    window.addEventListener('pagehide', flushPendingDb);
+    window.addEventListener('beforeunload', flushPendingDb);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingDb);
+      window.removeEventListener('beforeunload', flushPendingDb);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      flushPendingDb();
+    };
+  }, []);
 
   useEffect(() => {
     const unsubscribe = subscribeFirebaseAuth((fbUser) => {
@@ -382,6 +418,9 @@ export function useAppDatabase() {
           teachers: teachersList,
           classes: Array.isArray(parsed.classes) ? parsed.classes : [],
           waliKelasHistory: Array.isArray(parsed.waliKelasHistory) ? parsed.waliKelasHistory : [],
+          extracurricularAssignments: Array.isArray(parsed.extracurricularAssignments)
+            ? parsed.extracurricularAssignments
+            : [],
           students: Array.isArray(parsed.students) ? parsed.students : [],
           attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
           grades: Array.isArray(parsed.grades) ? parsed.grades : [],

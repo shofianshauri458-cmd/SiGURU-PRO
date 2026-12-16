@@ -1,12 +1,12 @@
 {
-  "projectId": "peaceful-triode-vc43l",
-  "appId": "1:404364107815:web:1b8e944965ea5e280fae02",
-  "apiKey": "AIzaSyB0zGZ7iP0kmi8cw5qfhnDUR9QyhAlcxgk",
-  "authDomain": "peaceful-triode-vc43l.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-remixremixremixr-98475b2d-5910-4f46-b652-38326a3f34a3",
-  "storageBucket": "peaceful-triode-vc43l.firebasestorage.app",
-  "messagingSenderId": "404364107815",
+  "projectId": "gen-lang-client-0541062457",
+  "appId": "1:395442534936:web:462b934beef95421e1216d",
+  "apiKey": "AIzaSyBD3bhPG7nZ51B0UQ02THnYFeTcwlY__94",
+  "authDomain": "gen-lang-client-0541062457.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-remixremixremixr-cfb31eaf-9cf3-4904-89be-b4d4d5ba2340",
+  "storageBucket": "gen-lang-client-0541062457.firebasestorage.app",
+  "messagingSenderId": "395442534936",
   "measurementId": "",
-  "oAuthClientId": "404364107815-7sikk01asjl590tue6225j6vrl48kkvh.apps.googleusercontent.com",
+  "oAuthClientId": "395442534936-3i05o0d7p4raht1lh36517ojvsuusn5h.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

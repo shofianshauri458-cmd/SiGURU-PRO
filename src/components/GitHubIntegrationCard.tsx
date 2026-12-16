@@ -1613,17 +1613,17 @@ export const GitHubIntegrationCard: React.FC<GitHubIntegrationCardProps> = ({
 
             <div className="rounded-lg bg-slate-900/5 dark:bg-white/5 border border-slate-200/70 dark:border-slate-700/60 p-3 text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5 leading-relaxed">
               <p className="font-bold text-slate-800 dark:text-slate-100">
-                Alur Distribusi &amp; Mengatasi Peringatan &ldquo;Aplikasi Terdeteksi Tidak Aman&rdquo;:
+                Alur Distribusi &amp; Mengatasi Peringatan &ldquo;Developer Tidak Terverifikasi / Play Protect&rdquo;:
               </p>
               <ol className="list-decimal pl-4 space-y-0.5">
                 <li>
-                  Pastikan memakai <strong>Keystore Permanen</strong> (bukan keystore sementara) dan pasang <strong>GURU-ADMIN-PRO.apk</strong> (varian produksi dengan <code className="font-mono">allowBackup=false</code>, <code className="font-mono">usesCleartextTraffic=false</code>, tanpa debugging WebView).
+                  Pastikan memakai <strong>Keystore Permanen</strong> (bukan keystore sementara). Workflow ini kini menghasilkan <strong>GURU-ADMIN-PRO.apk</strong> (instalasi langsung) dan <strong>GURU-ADMIN-PRO.aab</strong> (siap unggah ke Google Play Store).
                 </li>
                 <li>
-                  Daftarkan Package ID <code className="font-mono font-semibold">{signingPackageId}</code> + <strong>SHA-256 Fingerprint</strong> serta isi <code className="font-mono">adi-registration.properties</code> di <strong>Android Developer Console</strong> agar Play Protect memverifikasi identitas pengembang secara otomatis.
+                  Daftarkan Package ID <code className="font-mono font-semibold">{signingPackageId}</code> + <strong>SHA-256 Fingerprint</strong> serta isi <code className="font-mono">adi-registration.properties</code> di <strong>Google Play / Android Developer Console</strong> (dan publikasikan ke <code className="font-mono">/.well-known/adi-registration.properties</code>) agar perangkat Android memverifikasi identitas pengembang secara resmi.
                 </li>
                 <li>
-                  Saat memasang langsung dari browser/file HP sebelum verifikasi Play Protect aktif, ketuk <strong>Detail selengkapnya &rarr; Tetap instal</strong> (atau nonaktifkan sementara <em>Pemblokir Otomatis / Auto Blocker</em> pada HP Samsung).
+                  Untuk distribusi instan tanpa blokir APK di HP semua pengguna, bagikan link publik Web/PWA hasil <strong>Publish</strong> agar pengguna bisa memasang langsung via browser.
                 </li>
               </ol>
             </div>

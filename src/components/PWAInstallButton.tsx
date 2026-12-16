@@ -220,7 +220,15 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     Klik tombol <strong>Install App</strong> di header aplikasi atau ikon instal di kanan bilah alamat (address bar).
                   </li>
                   <li>
-                    Untuk dipasang di HP Android lain tanpa browser, unduh file <strong>GURU-ADMIN-PRO.apk</strong> atau publikasikan link APK dari menu <strong>Pengaturan &rarr; Sertifikat Developer &amp; Distribusi HP</strong>.
+                    {onOpenDeploymentGuide ? (
+                      <>
+                        Untuk dipasang di HP Android lain tanpa browser, unduh file <strong>GURU-ADMIN-PRO.apk</strong> atau publikasikan link APK dari menu <strong>Pengaturan &rarr; Sertifikat Developer &amp; Distribusi HP</strong>.
+                      </>
+                    ) : (
+                      <>
+                        Untuk dipasang di HP Android lain tanpa browser, gunakan file <strong>GURU-ADMIN-PRO.apk</strong> resmi yang dibagikan oleh Administrator sekolah.
+                      </>
+                    )}
                   </li>
                 </ol>
               )}

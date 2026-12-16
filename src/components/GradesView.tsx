@@ -13,6 +13,8 @@ import {
   computeFinalScoreAndPredicate,
   computeGradeStats,
   hasAnyGradeScore,
+  sortClassesByLevelAndName,
+  sortStudentsByClassOrder,
   validateGradingFormula,
   validateScoreInput,
 } from '../utils/calculations';
@@ -51,10 +53,11 @@ export const GradesView: React.FC<GradesViewProps> = ({
 }) => {
   const [confirmClearGrades, setConfirmClearGrades] = useState(false);
   const allowedClasses = useMemo(() => {
-    if (currentUser.role === 'admin' || currentUser.permissions.allowedClassIds.length === 0) {
-      return classes;
-    }
-    return classes.filter((c) => currentUser.permissions.allowedClassIds.includes(c.id));
+    const base =
+      currentUser.role === 'admin' || currentUser.permissions.allowedClassIds.length === 0
+        ? classes
+        : classes.filter((c) => currentUser.permissions.allowedClassIds.includes(c.id));
+    return sortClassesByLevelAndName(base);
   }, [classes, currentUser]);
 
   const allowedSubjects = useMemo(() => {
@@ -73,7 +76,7 @@ export const GradesView: React.FC<GradesViewProps> = ({
   useEffect(() => {
     if (allowedClasses.length === 0) {
       if (selectedClassId !== '') setSelectedClassId('');
-    } else if (!allowedClasses.some((c) => c.id === selectedClassId)) {
+    } else if (selectedClassId !== 'ALL' && !allowedClasses.some((c) => c.id === selectedClassId)) {
       setSelectedClassId(allowedClasses[0].id);
     }
   }, [allowedClasses, selectedClassId]);
@@ -114,10 +117,20 @@ export const GradesView: React.FC<GradesViewProps> = ({
     setFormulaDraft(school.gradingFormula);
   }, [school.gradingFormula]);
 
-  const classStudents = useMemo(
-    () => students.filter((s) => s.classId === selectedClassId && s.status === 'Aktif'),
-    [students, selectedClassId]
-  );
+  const isAllClasses = selectedClassId === 'ALL' && allowedClasses.length > 0;
+  const getClassName = (classId: string) => classes.find((c) => c.id === classId)?.name ?? '-';
+
+  const classStudents = useMemo(() => {
+    const active = students.filter((s) => s.status === 'Aktif');
+    if (isAllClasses) {
+      const allowedSet = new Set(allowedClasses.map((c) => c.id));
+      return sortStudentsByClassOrder(
+        active.filter((s) => allowedSet.has(s.classId)),
+        allowedClasses
+      );
+    }
+    return active.filter((s) => s.classId === selectedClassId);
+  }, [students, selectedClassId, isAllClasses, allowedClasses]);
 
   const [drafts, setDrafts] = useState<Record<string, ScoreDraft>>({});
   const [validationError, setValidationError] = useState('');
@@ -166,7 +179,7 @@ export const GradesView: React.FC<GradesViewProps> = ({
       .map((row) => ({
         id: row.student.id,
         studentId: row.student.id,
-        classId: selectedClassId,
+        classId: row.student.classId || selectedClassId,
         subject: selectedSubject,
         teacherId: selectedTeacherId,
         academicYear: school.activeYear,
@@ -213,7 +226,7 @@ export const GradesView: React.FC<GradesViewProps> = ({
       return {
         id,
         studentId: row.student.id,
-        classId: selectedClassId,
+        classId: row.student.classId || selectedClassId,
         subject: selectedSubject,
         teacherId: selectedTeacherId,
         academicYear: school.activeYear,
@@ -246,26 +259,48 @@ export const GradesView: React.FC<GradesViewProps> = ({
   };
 
   const handlePrintPdf = async () => {
-    const clsName = classes.find((c) => c.id === selectedClassId)?.name ?? '';
+    const clsName = isAllClasses ? 'SEMUA KELAS' : getClassName(selectedClassId);
     const teacherName = teachers.find((t) => t.id === selectedTeacherId)?.fullName ?? currentUser.fullName;
+    const headers = isAllClasses
+      ? ['No', 'Nama Siswa', 'Kelas', 'NH1', 'NH2', 'NH3', 'PTS', 'PAS', 'Akhir', 'Pred', 'Ket']
+      : ['No', 'Nama Siswa', 'NH1', 'NH2', 'NH3', 'PTS', 'PAS', 'Akhir', 'Pred', 'Ket'];
+    const rows = liveComputedRows.map((r, i) =>
+      isAllClasses
+        ? [
+            i + 1,
+            r.student.fullName,
+            getClassName(r.student.classId),
+            r.parsed.nh1 ?? '-',
+            r.parsed.nh2 ?? '-',
+            r.parsed.nh3 ?? '-',
+            r.parsed.pts ?? '-',
+            r.parsed.pas ?? '-',
+            r.calc.finalScore,
+            r.calc.predicate,
+            r.calc.passed ? 'Tuntas' : 'Belum',
+          ]
+        : [
+            i + 1,
+            r.student.fullName,
+            r.parsed.nh1 ?? '-',
+            r.parsed.nh2 ?? '-',
+            r.parsed.nh3 ?? '-',
+            r.parsed.pts ?? '-',
+            r.parsed.pas ?? '-',
+            r.calc.finalScore,
+            r.calc.predicate,
+            r.calc.passed ? 'Tuntas' : 'Belum',
+          ]
+    );
     await exportOfficialPdf({
       school,
-      title: `DAFTAR NILAI ${selectedSubject.toUpperCase()} — KELAS ${clsName}`,
+      title: isAllClasses
+        ? `DAFTAR NILAI ${selectedSubject.toUpperCase()} — SEMUA KELAS`
+        : `DAFTAR NILAI ${selectedSubject.toUpperCase()} — KELAS ${clsName}`,
       subtitle: `Tahun Pelajaran ${school.activeYear} · Semester ${school.activeSemester} · KKM ${school.gradingFormula.kkm}`,
-      headers: ['No', 'Nama Siswa', 'NH1', 'NH2', 'NH3', 'PTS', 'PAS', 'Akhir', 'Pred', 'Ket'],
-      rows: liveComputedRows.map((r, i) => [
-        i + 1,
-        r.student.fullName,
-        r.parsed.nh1 ?? '-',
-        r.parsed.nh2 ?? '-',
-        r.parsed.nh3 ?? '-',
-        r.parsed.pts ?? '-',
-        r.parsed.pas ?? '-',
-        r.calc.finalScore,
-        r.calc.predicate,
-        r.calc.passed ? 'Tuntas' : 'Belum',
-      ]),
-      fileName: `Daftar_Nilai_${selectedSubject.replace(/\s+/g, '_')}_${clsName.replace(/\s+/g, '_')}.pdf`,
+      headers,
+      rows,
+      fileName: `Daftar_Nilai_${selectedSubject.replace(/\s+/g, '_')}_${isAllClasses ? 'Semua_Kelas' : clsName.replace(/\s+/g, '_')}.pdf`,
       preparedBy: teacherName,
     });
   };
@@ -386,9 +421,12 @@ export const GradesView: React.FC<GradesViewProps> = ({
             {allowedClasses.length === 0 ? (
               <option value="">-- Belum ada kelas --</option>
             ) : (
-              allowedClasses.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))
+              <>
+                {allowedClasses.length > 1 && <option value="ALL">Semua Kelas</option>}
+                {allowedClasses.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </>
             )}
           </select>
         </div>
@@ -421,7 +459,7 @@ export const GradesView: React.FC<GradesViewProps> = ({
       {/* Live Statistics Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="glass-surface rounded-xl p-4">
-          <p className="text-xs text-slate-500">Rata-rata Kelas</p>
+          <p className="text-xs text-slate-500">{isAllClasses ? 'Rata-rata Semua Kelas' : 'Rata-rata Kelas'}</p>
           <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{summaryStats.average}</p>
         </div>
         <div className="glass-surface rounded-xl p-4">
@@ -451,6 +489,7 @@ export const GradesView: React.FC<GradesViewProps> = ({
             <thead className="border-b border-slate-200/80 dark:border-slate-700/70 text-xs text-slate-500">
               <tr>
                 <th className="px-4 py-3.5 font-semibold">Nama Siswa</th>
+                {isAllClasses && <th className="px-3 py-3.5 font-semibold">Kelas</th>}
                 <th className="px-2 py-3.5 font-semibold text-center">NH 1</th>
                 <th className="px-2 py-3.5 font-semibold text-center">NH 2</th>
                 <th className="px-2 py-3.5 font-semibold text-center">NH 3</th>
@@ -464,7 +503,7 @@ export const GradesView: React.FC<GradesViewProps> = ({
             <tbody className="divide-y divide-slate-200/60 dark:divide-slate-700/50">
               {liveComputedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-5 py-8 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={isAllClasses ? 10 : 9} className="px-5 py-8 text-center text-slate-500 dark:text-slate-400">
                     Belum ada siswa aktif di kelas ini. Tambahkan siswa atau pilih kelas yang memiliki siswa aktif.
                   </td>
                 </tr>
@@ -474,6 +513,11 @@ export const GradesView: React.FC<GradesViewProps> = ({
                     <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-white min-w-[180px]">
                       {student.fullName}
                     </td>
+                    {isAllClasses && (
+                      <td className="px-3 py-2.5 text-xs font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        {getClassName(student.classId)}
+                      </td>
+                    )}
                     {(['nh1', 'nh2', 'nh3', 'pts', 'pas'] as const).map((field) => (
                       <td key={field} className="px-1.5 py-2">
                         <input

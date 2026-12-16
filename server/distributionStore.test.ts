@@ -35,6 +35,7 @@ test('distributionStore saves public metadata, serves assetlinks, and detects lo
         alias: generated.alias,
         certificatePem: generated.certificatePem,
         apkDownloadUrl: 'https://files.example.sch.id/GURU-ADMIN-PRO.apk',
+        adiRegistrationProperties: 'id.sch.guruadminpro.app=GOOGLE_TOKEN_ABC123\r\n',
         releaseNotes: 'Rilis resmi sekolah',
       },
       tmpDir,
@@ -48,6 +49,22 @@ test('distributionStore saves public metadata, serves assetlinks, and detects lo
     assert.equal(summary.certificateUrl, '/api/public/certificate.pem');
     assert.equal(summary.effectiveDownloadUrl, '/downloads/GURU-ADMIN-PRO.apk');
     assert.equal(summary.hasDirectApkFile, false);
+    assert.equal(summary.hasAdiRegistration, true);
+    assert.equal(summary.adiRegistrationUrl, '/.well-known/adi-registration.properties');
+    assert.equal(summary.adiRegistrationProperties, 'id.sch.guruadminpro.app=GOOGLE_TOKEN_ABC123');
+
+    await assert.rejects(() =>
+      savePublicDistributionConfig(
+        { adiRegistrationProperties: 'bad\0token' },
+        tmpDir,
+      ),
+    );
+    await assert.rejects(() =>
+      savePublicDistributionConfig(
+        { adiRegistrationProperties: 'x'.repeat(8193) },
+        tmpDir,
+      ),
+    );
 
     const assetLinks = await getAssetLinksForServer(tmpDir);
     assert.deepEqual(assetLinks[0]?.target.sha256_cert_fingerprints, [

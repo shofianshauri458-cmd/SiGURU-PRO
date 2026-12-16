@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -21,37 +21,27 @@ import {
   Shield,
   Sun,
   Terminal,
+  Trophy,
   UserCheck,
   Users,
   X,
 } from 'lucide-react';
-import { AttendanceView } from './components/AttendanceView';
 import { AuthScreen } from './components/AuthScreen';
-import { ClassRosterView } from './components/ClassRosterView';
-import { ClassesAndHomeroomView } from './components/ClassesAndHomeroomView';
-import { DashboardView } from './components/DashboardView';
-import { DeveloperToolsView } from './components/DeveloperToolsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { GradesView } from './components/GradesView';
-import { ImportExportView } from './components/ImportExportView';
-import { LessonDocsView } from './components/LessonDocsView';
-import { MasterDataView } from './components/MasterDataView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { ReportsCenterView } from './components/ReportsCenterView';
-import { SchoolIdentityView } from './components/SchoolIdentityView';
-import { SettingsView } from './components/SettingsView';
-import { StudentsView } from './components/StudentsView';
-import { TeachersView } from './components/TeachersView';
-import { UsersView } from './components/UsersView';
 import { APP_VARIANT } from './config/appVariant';
 import { useAppDatabase } from './hooks/useAppDatabase';
 import type { NavSection } from './types';
 import { APP_THEMES, getAppTheme } from './utils/themes';
 import {
+  assignExtracurricularCoach,
   assignHomeroomTeacher,
+  clearTeacherFromExtracurriculars,
+  deactivateExtracurricularCoach,
   deleteAttendanceByClassAndDate,
   deleteAttendanceRecords,
+  deleteExtracurricularCoach,
   extractUniqueTeacherSubjects,
   hasAnyGradeScore,
   mergeMissingTeacherSubjects,
@@ -61,7 +51,78 @@ import {
   updateAttendanceRecord,
   upsertAttendanceBatch,
 } from './utils/calculations';
-import { NAV_LABELS, peekBackTarget, popNavHistory, pushNavHistory } from './utils/navigation';
+import {
+  NAV_LABELS,
+  peekBackTarget,
+  pickMobileDockSecondaryTarget,
+  popNavHistory,
+  pushNavHistory,
+  resolveSafeNavSection,
+} from './utils/navigation';
+
+const AttendanceView = lazy(() =>
+  import('./components/AttendanceView').then((m) => ({ default: m.AttendanceView }))
+);
+const ClassRosterView = lazy(() =>
+  import('./components/ClassRosterView').then((m) => ({ default: m.ClassRosterView }))
+);
+const ClassesAndHomeroomView = lazy(() =>
+  import('./components/ClassesAndHomeroomView').then((m) => ({ default: m.ClassesAndHomeroomView }))
+);
+const DashboardView = lazy(() =>
+  import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const DeveloperToolsView = lazy(() =>
+  import('./components/DeveloperToolsView').then((m) => ({ default: m.DeveloperToolsView }))
+);
+const ExtracurricularView = lazy(() =>
+  import('./components/ExtracurricularView').then((m) => ({ default: m.ExtracurricularView }))
+);
+const GradesView = lazy(() =>
+  import('./components/GradesView').then((m) => ({ default: m.GradesView }))
+);
+const ImportExportView = lazy(() =>
+  import('./components/ImportExportView').then((m) => ({ default: m.ImportExportView }))
+);
+const LessonDocsView = lazy(() =>
+  import('./components/LessonDocsView').then((m) => ({ default: m.LessonDocsView }))
+);
+const MasterDataView = lazy(() =>
+  import('./components/MasterDataView').then((m) => ({ default: m.MasterDataView }))
+);
+const ReportsCenterView = lazy(() =>
+  import('./components/ReportsCenterView').then((m) => ({ default: m.ReportsCenterView }))
+);
+const SchoolIdentityView = lazy(() =>
+  import('./components/SchoolIdentityView').then((m) => ({ default: m.SchoolIdentityView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const StudentsView = lazy(() =>
+  import('./components/StudentsView').then((m) => ({ default: m.StudentsView }))
+);
+const TeachersView = lazy(() =>
+  import('./components/TeachersView').then((m) => ({ default: m.TeachersView }))
+);
+const UsersView = lazy(() =>
+  import('./components/UsersView').then((m) => ({ default: m.UsersView }))
+);
+
+function ViewLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="glossy-v4-panel rounded-2xl p-8 flex flex-col items-center justify-center gap-3 text-center min-h-[220px]"
+    >
+      <div className="w-7 h-7 rounded-full border-2 border-blue-500/30 border-t-blue-500 animate-spin" />
+      <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+        Memuat modul...
+      </p>
+    </div>
+  );
+}
 
 function GuruAdminProApp() {
   const {
@@ -120,6 +181,49 @@ function GuruAdminProApp() {
     }
   }, []);
 
+  const isAdmin = currentUser?.role === 'admin';
+
+  const visibleNavItems = useMemo(() => {
+    if (!currentUser) return [];
+    const perms = currentUser.permissions;
+    const navItems: Array<{ id: NavSection; label: string; icon: React.ReactNode; visible: boolean }> = [
+      { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" />, visible: true },
+      { id: 'master-data', label: 'Master Data Sheets', icon: <Database className="w-4 h-4" />, visible: true },
+      { id: 'school', label: 'Identitas Sekolah', icon: <School className="w-4 h-4" />, visible: isAdmin || perms.canManageSchool },
+      { id: 'users', label: 'Data User & Akses', icon: <Shield className="w-4 h-4" />, visible: isAdmin || perms.canManageUsers },
+      { id: 'teachers', label: 'Data Guru', icon: <UserCheck className="w-4 h-4" />, visible: isAdmin || perms.canManageTeachers },
+      { id: 'classes', label: 'Data Kelas', icon: <Layers className="w-4 h-4" />, visible: isAdmin || perms.canManageClasses },
+      { id: 'homeroom', label: 'Wali Kelas', icon: <UserCheck className="w-4 h-4" />, visible: isAdmin || perms.canManageClasses },
+      { id: 'extracurricular', label: 'Pembina Ekskul', icon: <Trophy className="w-4 h-4" />, visible: isAdmin || perms.canManageClasses || perms.canManageTeachers },
+      { id: 'students', label: 'Data Siswa', icon: <GraduationCap className="w-4 h-4" />, visible: isAdmin || perms.canManageStudents },
+      { id: 'class-roster', label: 'Siswa Per Kelas', icon: <Users className="w-4 h-4" />, visible: true },
+      { id: 'attendance', label: 'Absensi Sekali Klik', icon: <CalendarCheck className="w-4 h-4" />, visible: isAdmin || perms.canInputAttendance },
+      { id: 'grades', label: 'Penilaian Siswa', icon: <ClipboardList className="w-4 h-4" />, visible: isAdmin || perms.canInputGrades },
+      { id: 'import-export', label: 'Import & Export', icon: <FileSpreadsheet className="w-4 h-4" />, visible: isAdmin || perms.canExportData },
+      { id: 'lesson-docs', label: 'Perangkat Ajar', icon: <BookOpen className="w-4 h-4" />, visible: isAdmin || perms.canManageDocs },
+      { id: 'reports', label: 'Pusat Laporan', icon: <FileText className="w-4 h-4" />, visible: isAdmin || perms.canViewReports },
+      { id: 'settings', label: 'Pengaturan', icon: <Settings className="w-4 h-4" />, visible: isAdmin },
+      ...(APP_VARIANT.enableDeveloperTools
+        ? [{ id: 'developer-tools' as NavSection, label: 'Developer Tools', icon: <Terminal className="w-4 h-4" />, visible: true }]
+        : []),
+    ];
+    return navItems.filter((item) => item.visible);
+  }, [currentUser, isAdmin]);
+
+  const visibleIdSet = useMemo(
+    () => new Set<NavSection>(visibleNavItems.map((item) => item.id)),
+    [visibleNavItems]
+  );
+  const effectiveActiveNav = currentUser
+    ? resolveSafeNavSection(activeNav, visibleIdSet)
+    : 'dashboard';
+
+  useEffect(() => {
+    if (currentUser && activeNav !== effectiveActiveNav) {
+      setActiveNav(effectiveActiveNav);
+    }
+  }, [activeNav, currentUser, effectiveActiveNav]);
+
   if (!currentUser) {
     return (
       <AuthScreen
@@ -169,32 +273,8 @@ function GuruAdminProApp() {
     );
   }
 
-  const isAdmin = currentUser.role === 'admin';
-
-  const navItems: Array<{ id: NavSection; label: string; icon: React.ReactNode; visible: boolean }> = [
-    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" />, visible: true },
-    { id: 'master-data', label: 'Master Data Sheets', icon: <Database className="w-4 h-4" />, visible: true },
-    { id: 'school', label: 'Identitas Sekolah', icon: <School className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canManageSchool },
-    { id: 'users', label: 'Data User & Akses', icon: <Shield className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canManageUsers },
-    { id: 'teachers', label: 'Data Guru', icon: <UserCheck className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canManageTeachers },
-    { id: 'classes', label: 'Data Kelas', icon: <Layers className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canManageClasses },
-    { id: 'homeroom', label: 'Wali Kelas', icon: <UserCheck className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canManageClasses },
-    { id: 'students', label: 'Data Siswa', icon: <GraduationCap className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canManageStudents },
-    { id: 'class-roster', label: 'Siswa Per Kelas', icon: <Users className="w-4 h-4" />, visible: true },
-    { id: 'attendance', label: 'Absensi Sekali Klik', icon: <CalendarCheck className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canInputAttendance },
-    { id: 'grades', label: 'Penilaian Siswa', icon: <ClipboardList className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canInputGrades },
-    { id: 'import-export', label: 'Import & Export', icon: <FileSpreadsheet className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canExportData },
-    { id: 'lesson-docs', label: 'Perangkat Ajar', icon: <BookOpen className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canManageDocs },
-    { id: 'reports', label: 'Pusat Laporan', icon: <FileText className="w-4 h-4" />, visible: isAdmin || currentUser.permissions.canViewReports },
-    { id: 'settings', label: 'Pengaturan', icon: <Settings className="w-4 h-4" />, visible: true },
-    ...(APP_VARIANT.enableDeveloperTools
-      ? [{ id: 'developer-tools' as NavSection, label: 'Developer Tools', icon: <Terminal className="w-4 h-4" />, visible: true }]
-      : []),
-  ];
-
-  const visibleNavItems = navItems.filter((item) => item.visible);
-  const visibleIdSet = new Set<NavSection>(visibleNavItems.map((item) => item.id));
-  const backTarget = peekBackTarget(navHistory, activeNav, visibleIdSet);
+  const backTarget = peekBackTarget(navHistory, effectiveActiveNav, visibleIdSet);
+  const mobileSecondaryNav = pickMobileDockSecondaryTarget(visibleIdSet);
 
   const scrollTopSafe = () => {
     if (typeof window === 'undefined') return;
@@ -203,8 +283,11 @@ function GuruAdminProApp() {
   };
 
   const navigateTo = (section: NavSection) => {
-    if (section !== activeNav) {
-      setNavHistory((prev) => pushNavHistory(prev, activeNav, section));
+    if (!visibleIdSet.has(section)) {
+      return;
+    }
+    if (section !== effectiveActiveNav) {
+      setNavHistory((prev) => pushNavHistory(prev, effectiveActiveNav, section));
       setActiveNav(section);
       scrollTopSafe();
     }
@@ -212,7 +295,7 @@ function GuruAdminProApp() {
   };
 
   const goBack = () => {
-    const { target, nextHistory } = popNavHistory(navHistory, activeNav, visibleIdSet);
+    const { target, nextHistory } = popNavHistory(navHistory, effectiveActiveNav, visibleIdSet);
     if (!target) return;
     setNavHistory(nextHistory);
     setActiveNav(target);
@@ -250,7 +333,7 @@ function GuruAdminProApp() {
               type="button"
               onClick={() => navigateTo(item.id)}
               className={`w-full px-3.5 py-2.5 rounded-xl text-left text-xs font-semibold flex items-center gap-3 transition-all whitespace-nowrap cursor-pointer ${
-                activeNav === item.id
+                effectiveActiveNav === item.id
                   ? 'nav-item-active'
                   : 'text-slate-700 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/60'
               }`}
@@ -316,7 +399,7 @@ function GuruAdminProApp() {
                   type="button"
                   onClick={() => navigateTo(item.id)}
                   className={`w-full px-3 py-2.5 min-h-[44px] rounded-xl text-left text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
-                    activeNav === item.id
+                    effectiveActiveNav === item.id
                       ? 'nav-item-active'
                       : 'bg-white/50 dark:bg-slate-900/50 text-slate-700 dark:text-slate-200 hover:bg-white/80 dark:hover:bg-slate-800/70'
                   }`}
@@ -357,12 +440,15 @@ function GuruAdminProApp() {
         <header className="sticky top-0 z-20 glass-surface border-b border-white/60 dark:border-slate-700/60 px-3.5 sm:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4 no-print">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <span className="font-display font-semibold text-sm sm:text-base text-slate-900 dark:text-white truncate">
-              {visibleNavItems.find((i) => i.id === activeNav)?.label ?? 'Dashboard'}
+              {visibleNavItems.find((i) => i.id === effectiveActiveNav)?.label ?? 'Dashboard'}
             </span>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <PWAInstallButton compact onOpenDeploymentGuide={() => navigateTo('settings')} />
+            <PWAInstallButton
+              compact
+              onOpenDeploymentGuide={isAdmin ? () => navigateTo('settings') : undefined}
+            />
             <button
               type="button"
               onClick={runSyncNow}
@@ -454,7 +540,8 @@ function GuruAdminProApp() {
         <OfflineIndicator />
 
         <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 max-w-7xl w-full mx-auto">
-          {activeNav === 'dashboard' && (
+          <Suspense fallback={<ViewLoadingFallback />}>
+          {effectiveActiveNav === 'dashboard' && (
             <DashboardView
               db={db}
               currentUser={currentUser}
@@ -473,7 +560,7 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'school' && (
+          {effectiveActiveNav === 'school' && (
             <SchoolIdentityView
               school={db.school}
               canEdit={isAdmin || currentUser.permissions.canManageSchool}
@@ -487,13 +574,30 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'users' && (
+          {effectiveActiveNav === 'users' && (
             <UsersView
               users={db.users}
               classes={db.classes}
               subjects={db.school.subjects}
               activityLogs={db.activityLogs}
               currentUser={currentUser}
+              schoolName={db.school.name}
+              invitationCode={db.school.invitationCode}
+              onUpdateInvitationCode={(nextCode) => {
+                updateDb(
+                  (prev) => ({
+                    ...prev,
+                    school: {
+                      ...prev.school,
+                      invitationCode: nextCode,
+                      version: prev.school.version + 1,
+                      updatedAt: new Date().toISOString(),
+                    },
+                  }),
+                  { module: 'Data User', action: `Memperbarui kode undangan pendaftaran guru (${nextCode})` }
+                );
+                notify(`Kode undangan guru diperbarui menjadi ${nextCode}.`);
+              }}
               onAddUser={(u) => {
                 updateDb(
                   (prev) => ({ ...prev, users: [u, ...prev.users] }),
@@ -518,7 +622,7 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'teachers' && (
+          {effectiveActiveNav === 'teachers' && (
             <TeachersView
               teachers={db.teachers}
               school={db.school}
@@ -591,6 +695,11 @@ function GuruAdminProApp() {
                       waliKelasHistory: prev.waliKelasHistory.map((w) =>
                         w.teacherId === id && w.isActive ? { ...w, isActive: false, endedAt: now } : w
                       ),
+                      extracurricularAssignments: clearTeacherFromExtracurriculars(
+                        prev.extracurricularAssignments ?? [],
+                        prev.teachers,
+                        id
+                      ),
                       school: {
                         ...prev.school,
                         subjects: nextSubjects,
@@ -615,6 +724,10 @@ function GuruAdminProApp() {
                       waliKelasHistory: prev.waliKelasHistory.map((w) =>
                         w.isActive ? { ...w, isActive: false, endedAt: now } : w
                       ),
+                      extracurricularAssignments: clearTeacherFromExtracurriculars(
+                        prev.extracurricularAssignments ?? [],
+                        prev.teachers
+                      ),
                       school: {
                         ...prev.school,
                         subjects: [],
@@ -631,9 +744,9 @@ function GuruAdminProApp() {
             />
           )}
 
-          {(activeNav === 'classes' || activeNav === 'homeroom') && (
+          {(effectiveActiveNav === 'classes' || effectiveActiveNav === 'homeroom') && (
             <ClassesAndHomeroomView
-              mode={activeNav === 'homeroom' ? 'homeroom' : 'classes'}
+              mode={effectiveActiveNav === 'homeroom' ? 'homeroom' : 'classes'}
               classes={db.classes}
               teachers={db.teachers}
               students={db.students}
@@ -678,7 +791,77 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'students' && (
+          {effectiveActiveNav === 'extracurricular' && (
+            <ExtracurricularView
+              assignments={db.extracurricularAssignments ?? []}
+              teachers={db.teachers}
+              school={db.school}
+              canEdit={isAdmin || currentUser.permissions.canManageClasses || currentUser.permissions.canManageTeachers}
+              onAssignCoach={(params) => {
+                updateDb(
+                  (prev) => ({
+                    ...prev,
+                    extracurricularAssignments: assignExtracurricularCoach(
+                      prev.extracurricularAssignments ?? [],
+                      params
+                    ),
+                  }),
+                  {
+                    module: 'Pembina Ekstrakurikuler',
+                    action: `Menetapkan pembina ${params.extracurricular} (${params.academicYear} ${params.semester})`,
+                  }
+                );
+                notify(`Pembina ${params.extracurricular} berhasil disimpan.`);
+              }}
+              onDeactivateCoach={(assignmentId) => {
+                updateDb(
+                  (prev) => ({
+                    ...prev,
+                    extracurricularAssignments: deactivateExtracurricularCoach(
+                      prev.extracurricularAssignments ?? [],
+                      assignmentId
+                    ),
+                  }),
+                  {
+                    module: 'Pembina Ekstrakurikuler',
+                    action: `Mengarsipkan penetapan pembina ekstrakurikuler (${assignmentId})`,
+                  }
+                );
+                notify('Penetapan pembina diarsipkan.', 'info');
+              }}
+              onDeleteCoach={(assignmentId) => {
+                updateDb(
+                  (prev) => ({
+                    ...prev,
+                    extracurricularAssignments: deleteExtracurricularCoach(
+                      prev.extracurricularAssignments ?? [],
+                      assignmentId
+                    ),
+                  }),
+                  {
+                    module: 'Pembina Ekstrakurikuler',
+                    action: `Menghapus catatan pembina ekstrakurikuler (${assignmentId})`,
+                  }
+                );
+                notify('Catatan pembina ekstrakurikuler dihapus.', 'info');
+              }}
+              onClearAll={() => {
+                updateDb(
+                  (prev) => ({
+                    ...prev,
+                    extracurricularAssignments: [],
+                  }),
+                  {
+                    module: 'Pembina Ekstrakurikuler',
+                    action: 'Mengosongkan seluruh data pembina ekstrakurikuler',
+                  }
+                );
+                notify('Seluruh data pembina ekstrakurikuler dikosongkan.', 'info');
+              }}
+            />
+          )}
+
+          {effectiveActiveNav === 'students' && (
             <StudentsView
               students={db.students}
               classes={db.classes}
@@ -725,7 +908,7 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'class-roster' && (
+          {effectiveActiveNav === 'class-roster' && (
             <ClassRosterView
               classes={db.classes}
               students={db.students}
@@ -740,7 +923,7 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'attendance' && (
+          {effectiveActiveNav === 'attendance' && (
             <AttendanceView
               classes={db.classes}
               students={db.students}
@@ -790,7 +973,7 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'grades' && (
+          {effectiveActiveNav === 'grades' && (
             <GradesView
               classes={db.classes}
               students={db.students}
@@ -833,7 +1016,7 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'lesson-docs' && (
+          {effectiveActiveNav === 'lesson-docs' && (
             <LessonDocsView
               documents={db.lessonDocuments}
               teachers={db.teachers}
@@ -866,7 +1049,7 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'reports' && (
+          {effectiveActiveNav === 'reports' && (
             <ReportsCenterView
               db={db}
               currentUser={currentUser}
@@ -889,7 +1072,7 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'master-data' && (
+          {effectiveActiveNav === 'master-data' && (
             <MasterDataView
               db={db}
               currentUser={currentUser}
@@ -909,7 +1092,7 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'import-export' && (
+          {effectiveActiveNav === 'import-export' && (
             <ImportExportView
               db={db}
               canWrite={isAdmin || currentUser.permissions.canExportData}
@@ -984,7 +1167,7 @@ function GuruAdminProApp() {
             />
           )}
 
-          {activeNav === 'settings' && (
+          {effectiveActiveNav === 'settings' && isAdmin && (
             <SettingsView
               db={db}
               currentUser={currentUser}
@@ -1064,12 +1247,13 @@ function GuruAdminProApp() {
             />
           )}
 
-          {APP_VARIANT.enableDeveloperTools && activeNav === 'developer-tools' && (
+          {APP_VARIANT.enableDeveloperTools && effectiveActiveNav === 'developer-tools' && (
             <DeveloperToolsView
               onResetSandboxDb={resetToSeed}
               notify={notify}
             />
           )}
+          </Suspense>
         </main>
       </div>
 
@@ -1128,9 +1312,9 @@ function GuruAdminProApp() {
           <button
             type="button"
             onClick={() => navigateTo('dashboard')}
-            aria-current={activeNav === 'dashboard' ? 'page' : undefined}
+            aria-current={effectiveActiveNav === 'dashboard' ? 'page' : undefined}
             className={`min-h-[44px] py-1 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              activeNav === 'dashboard'
+              effectiveActiveNav === 'dashboard'
                 ? 'nav-item-active'
                 : 'text-slate-700 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/60'
             }`}
@@ -1143,12 +1327,12 @@ function GuruAdminProApp() {
             type="button"
             onClick={() => navigateTo(visibleIdSet.has('attendance') ? 'attendance' : 'class-roster')}
             aria-current={
-              activeNav === (visibleIdSet.has('attendance') ? 'attendance' : 'class-roster')
+              effectiveActiveNav === (visibleIdSet.has('attendance') ? 'attendance' : 'class-roster')
                 ? 'page'
                 : undefined
             }
             className={`min-h-[44px] py-1 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              activeNav === (visibleIdSet.has('attendance') ? 'attendance' : 'class-roster')
+              effectiveActiveNav === (visibleIdSet.has('attendance') ? 'attendance' : 'class-roster')
                 ? 'nav-item-active'
                 : 'text-slate-700 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/60'
             }`}
@@ -1163,24 +1347,24 @@ function GuruAdminProApp() {
 
           <button
             type="button"
-            onClick={() => navigateTo(visibleIdSet.has('grades') ? 'grades' : 'settings')}
-            aria-current={
-              activeNav === (visibleIdSet.has('grades') ? 'grades' : 'settings')
-                ? 'page'
-                : undefined
-            }
+            onClick={() => navigateTo(mobileSecondaryNav.target)}
+            aria-current={effectiveActiveNav === mobileSecondaryNav.target ? 'page' : undefined}
             className={`min-h-[44px] py-1 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              activeNav === (visibleIdSet.has('grades') ? 'grades' : 'settings')
+              effectiveActiveNav === mobileSecondaryNav.target
                 ? 'nav-item-active'
                 : 'text-slate-700 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/60'
             }`}
           >
-            {visibleIdSet.has('grades') ? (
+            {mobileSecondaryNav.kind === 'grades' ? (
               <ClipboardList className="w-5 h-5 shrink-0" />
-            ) : (
+            ) : mobileSecondaryNav.kind === 'reports' ? (
+              <FileText className="w-5 h-5 shrink-0" />
+            ) : mobileSecondaryNav.kind === 'settings' ? (
               <Settings className="w-5 h-5 shrink-0" />
+            ) : (
+              <Database className="w-5 h-5 shrink-0" />
             )}
-            <span>{visibleIdSet.has('grades') ? 'Nilai' : 'Setelan'}</span>
+            <span>{mobileSecondaryNav.label}</span>
           </button>
 
           <button

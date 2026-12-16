@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  EXTRACURRICULAR_OPTIONS,
+  assignExtracurricularCoach,
   assignHomeroomTeacher,
   buildOverallGradeReportRows,
+  buildSchoolReportPayload,
   buildStudentExportRow,
   buildStudentTemplateRow,
+  clearTeacherFromExtracurriculars,
   computeAttendanceChartByPeriod,
   computeAttendanceStats,
   computeDailyAverage,
@@ -14,14 +18,19 @@ import {
   computeGradeStats,
   computeGradesAnalytics,
   computeStudentsPerClassChart,
+  deactivateExtracurricularCoach,
   deleteAttendanceByClassAndDate,
   deleteAttendanceRecords,
+  deleteExtracurricularCoach,
   detectEditConflict,
+  filterExtracurricularAssignments,
   formatClassToastLabel,
   formatCombinedNisNisn,
   hasAnyGradeScore,
   mergeMissingTeacherSubjects,
   parseCombinedNisNisn,
+  resolveExtracurricularCoachName,
+  sortClassesByLevelAndName,
   syncSubjectsWithTeachers,
   updateAttendanceRecord,
   upsertAttendanceBatch,
@@ -1062,4 +1071,424 @@ test('buildOverallGradeReportRows computes H1-H3, PTS, PAS, finalScore, tied com
   assert.equal(rows[0]?.remark, 'Tuntas');
   assert.equal(rows[3]?.remark, '-');
 });
+
+test('buildSchoolReportPayload supports ALL classes across H, I, J, K, L grade reports while preserving single-class headers', () => {
+  const classes: SchoolClass[] = [
+    {
+      id: 'C2',
+      gradeLevel: 'XI',
+      major: 'IPA',
+      name: 'XI.1',
+      academicYear: '2026/2027',
+      capacity: 36,
+      homeroomTeacherId: '',
+      version: 1,
+      updatedAt: '',
+    },
+    {
+      id: 'C1',
+      gradeLevel: 'X',
+      major: 'Merdeka',
+      name: 'X.1',
+      academicYear: '2026/2027',
+      capacity: 36,
+      homeroomTeacherId: '',
+      version: 1,
+      updatedAt: '',
+    },
+  ];
+  const mkStu = (id: string, fullName: string, classId: string): Student => ({
+    id,
+    nis: '',
+    nisn: '',
+    fullName,
+    gender: 'L',
+    birthPlace: '',
+    birthDate: '',
+    address: '',
+    parentName: '',
+    parentPhone: '',
+    parentEmail: '',
+    classId,
+    entryYear: '2026',
+    status: 'Aktif',
+    photoUrl: '',
+    academicHistory: [],
+    version: 1,
+    updatedAt: '',
+  });
+  const students = [
+    mkStu('S2', 'Budi', 'C2'),
+    mkStu('S1', 'Ani', 'C1'),
+  ];
+  const grades: GradeRecord[] = [
+    {
+      id: 'G1',
+      studentId: 'S1',
+      classId: 'C1',
+      subject: 'Matematika',
+      teacherId: 'T1',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      nh1: 80,
+      nh2: 82,
+      nh3: 84,
+      pts: 80,
+      pas: 85,
+      finalScore: 82.3,
+      predicate: 'B',
+      passed: true,
+      version: 1,
+      updatedAt: '',
+    },
+    {
+      id: 'G2',
+      studentId: 'S2',
+      classId: 'C2',
+      subject: 'Matematika',
+      teacherId: 'T1',
+      academicYear: '2026/2027',
+      semester: 'Ganjil',
+      nh1: 92,
+      nh2: 94,
+      nh3: 90,
+      pts: 91,
+      pas: 95,
+      finalScore: 92.6,
+      predicate: 'A',
+      passed: true,
+      version: 1,
+      updatedAt: '',
+    },
+  ];
+  const db = {
+    school: {
+      id: 'S',
+      name: 'SMA Test',
+      npsn: '1',
+      nss: '1',
+      level: 'SMA',
+      status: 'Negeri' as const,
+      address: '',
+      village: '',
+      district: '',
+      city: 'Karawang',
+      province: 'Jawa Barat',
+      postalCode: '',
+      email: '',
+      phone: '',
+      website: '',
+      principalName: 'Kepsek',
+      principalNip: '-',
+      activeYear: '2026/2027',
+      activeSemester: 'Ganjil' as const,
+      logoUrl: '',
+      invitationCode: 'TEST',
+      gradingFormula: baseFormula,
+      subjects: ['Matematika'],
+      attendanceLateNoteRequired: false,
+      reportFooterCity: 'Karawang',
+      version: 1,
+      updatedAt: '',
+    },
+    teachers: [],
+    classes,
+    students,
+    attendance: [],
+    grades,
+    lessonDocuments: [],
+    activityLogs: [],
+  };
+
+  // Single class keeps original headers without Kelas column
+  const singleOverall = buildSchoolReportPayload({
+    db,
+    reportCode: 'L_NILAI_KESELURUHAN',
+    selectedClassId: 'C1',
+    selectedSubject: 'Matematika',
+    selectedDate: '2026-12-15',
+    selectedMonth: '2026-12',
+  });
+  assert.equal(singleOverall.title, 'LAPORAN NILAI KESELURUHAN MATEMATIKA — X.1');
+  assert.deepEqual(singleOverall.headers.slice(0, 3), ['No', 'Nama Siswa', 'H1']);
+  assert.equal(singleOverall.rows.length, 1);
+
+  // ALL classes adds Kelas column, orders X.1 before XI.1 on H-K, and ranks across all classes on L
+  const allDaily = buildSchoolReportPayload({
+    db,
+    reportCode: 'H_NILAI_HARIAN',
+    selectedClassId: 'ALL',
+    selectedSubject: 'Matematika',
+    selectedDate: '2026-12-15',
+    selectedMonth: '2026-12',
+  });
+  assert.equal(allDaily.title, 'LAPORAN NILAI HARIAN MATEMATIKA — SEMUA KELAS');
+  assert.deepEqual(allDaily.headers, ['No', 'Nama Siswa', 'Kelas', 'NH1', 'NH2', 'NH3']);
+  assert.equal(allDaily.rows[0][1], 'Ani');
+  assert.equal(allDaily.rows[0][2], 'X.1');
+  assert.equal(allDaily.rows[1][1], 'Budi');
+  assert.equal(allDaily.rows[1][2], 'XI.1');
+
+  const allPts = buildSchoolReportPayload({
+    db,
+    reportCode: 'I_NILAI_PTS',
+    selectedClassId: 'ALL',
+    selectedSubject: 'Matematika',
+    selectedDate: '2026-12-15',
+    selectedMonth: '2026-12',
+  });
+  assert.deepEqual(allPts.headers, ['No', 'Nama Siswa', 'Kelas', 'Nilai PTS', 'KKM', 'Status']);
+  assert.equal(allPts.rows.length, 2);
+
+  const allPas = buildSchoolReportPayload({
+    db,
+    reportCode: 'J_NILAI_PAS',
+    selectedClassId: 'ALL',
+    selectedSubject: 'Matematika',
+    selectedDate: '2026-12-15',
+    selectedMonth: '2026-12',
+  });
+  assert.deepEqual(allPas.headers, ['No', 'Nama Siswa', 'Kelas', 'Nilai PAS/ASAS', 'KKM', 'Status']);
+  assert.equal(allPas.rows.length, 2);
+
+  const allRecap = buildSchoolReportPayload({
+    db,
+    reportCode: 'K_REKAP_NILAI',
+    selectedClassId: 'ALL',
+    selectedSubject: 'Matematika',
+    selectedDate: '2026-12-15',
+    selectedMonth: '2026-12',
+  });
+  assert.deepEqual(allRecap.headers, ['No', 'Nama Siswa', 'Kelas', 'PTS', 'PAS', 'Nilai Akhir', 'Predikat', 'Keterangan']);
+  assert.equal(allRecap.rows.length, 2);
+
+  const allOverall = buildSchoolReportPayload({
+    db,
+    reportCode: 'L_NILAI_KESELURUHAN',
+    selectedClassId: 'ALL',
+    selectedSubject: 'Matematika',
+    selectedDate: '2026-12-15',
+    selectedMonth: '2026-12',
+  });
+  assert.equal(allOverall.title, 'LAPORAN NILAI KESELURUHAN MATEMATIKA — SEMUA KELAS');
+  assert.deepEqual(allOverall.headers, ['No', 'Nama Siswa', 'Kelas', 'H1', 'H2', 'H3', 'PTS', 'PAS', 'Nilai Akhir', 'Ranking', 'Predikat', 'Keterangan']);
+  assert.equal(allOverall.rows.length, 2);
+  // Ordered by class (X.1 before XI.1), each ranked within their class
+  assert.equal(allOverall.rows[0][1], 'Ani');
+  assert.equal(allOverall.rows[0][2], 'X.1');
+  assert.equal(allOverall.rows[0][9], 1);
+  assert.equal(allOverall.rows[1][1], 'Budi');
+  assert.equal(allOverall.rows[1][2], 'XI.1');
+  assert.equal(allOverall.rows[1][9], 1);
+});
+
+test('all grade reports (H-L) sort classes naturally from X.1, X.2, X.3 up to X.12', () => {
+  const unorderedNames = ['X.12', 'X.2', 'X.10', 'X.1', 'X.11', 'X.3', 'X.9', 'X.4', 'X.8', 'X.5', 'X.7', 'X.6'];
+  const classes: SchoolClass[] = unorderedNames.map((name, idx) => ({
+    id: `CLS-${idx}`,
+    gradeLevel: 'X',
+    major: '',
+    name,
+    academicYear: '2026/2027',
+    capacity: 36,
+    homeroomTeacherId: '',
+    version: 1,
+    updatedAt: '',
+  }));
+
+  const sorted = sortClassesByLevelAndName(classes);
+  assert.deepEqual(
+    sorted.map((c) => c.name),
+    ['X.1', 'X.2', 'X.3', 'X.4', 'X.5', 'X.6', 'X.7', 'X.8', 'X.9', 'X.10', 'X.11', 'X.12']
+  );
+
+  const students: Student[] = classes.map((c, idx) => ({
+    id: `SIS-${idx}`,
+    nis: '',
+    nisn: '',
+    fullName: `Siswa ${c.name}`,
+    gender: 'L',
+    birthPlace: '',
+    birthDate: '',
+    address: '',
+    parentName: '',
+    parentPhone: '',
+    parentEmail: '',
+    classId: c.id,
+    entryYear: '2026',
+    status: 'Aktif',
+    photoUrl: '',
+    academicHistory: [],
+    version: 1,
+    updatedAt: '',
+  }));
+
+  const grades: GradeRecord[] = students.map((s, idx) => ({
+    id: `GR-${idx}`,
+    studentId: s.id,
+    classId: s.classId,
+    subject: 'Matematika',
+    teacherId: 'T1',
+    academicYear: '2026/2027',
+    semester: 'Ganjil',
+    nh1: 80 + (idx % 15),
+    nh2: 82,
+    nh3: 84,
+    pts: 85,
+    pas: 86,
+    finalScore: 84 + (idx % 10),
+    predicate: 'B',
+    passed: true,
+    version: 1,
+    updatedAt: '',
+  }));
+
+  const db = {
+    school: {
+      id: 'S',
+      name: 'SMA Test',
+      npsn: '1',
+      nss: '1',
+      level: 'SMA',
+      status: 'Negeri' as const,
+      address: '',
+      village: '',
+      district: '',
+      city: 'Karawang',
+      province: 'Jawa Barat',
+      postalCode: '',
+      email: '',
+      phone: '',
+      website: '',
+      principalName: 'Kepsek',
+      principalNip: '-',
+      activeYear: '2026/2027',
+      activeSemester: 'Ganjil' as const,
+      logoUrl: '',
+      invitationCode: 'TEST',
+      gradingFormula: baseFormula,
+      subjects: ['Matematika'],
+      attendanceLateNoteRequired: false,
+      reportFooterCity: 'Karawang',
+      version: 1,
+      updatedAt: '',
+    },
+    teachers: [],
+    classes,
+    students,
+    attendance: [],
+    grades,
+    lessonDocuments: [],
+    activityLogs: [],
+  };
+
+  const expectedClassOrder = ['X.1', 'X.2', 'X.3', 'X.4', 'X.5', 'X.6', 'X.7', 'X.8', 'X.9', 'X.10', 'X.11', 'X.12'];
+  for (const code of ['H_NILAI_HARIAN', 'I_NILAI_PTS', 'J_NILAI_PAS', 'K_REKAP_NILAI', 'L_NILAI_KESELURUHAN'] as const) {
+    const payload = buildSchoolReportPayload({
+      db,
+      reportCode: code,
+      selectedClassId: 'ALL',
+      selectedSubject: 'Matematika',
+      selectedDate: '2026-12-15',
+      selectedMonth: '2026-12',
+    });
+    assert.deepEqual(
+      payload.rows.map((r) => r[2]),
+      expectedClassOrder,
+      `Expected natural X.1..X.12 order for ${code}`
+    );
+  }
+});
+
+test('EXTRACURRICULAR_OPTIONS exposes all 15 requested extracurriculars and coach assignment helpers manage active/archive state', () => {
+  assert.deepEqual([...EXTRACURRICULAR_OPTIONS], [
+    'Voli Putra',
+    'Voli Putri',
+    'Basket Putra',
+    'Basket Putri',
+    'Futsal Putra',
+    'Futsal Putri',
+    'Pramuka',
+    'PMR',
+    'Paskibra',
+    'English Club',
+    'Sepakbola',
+    'Bulutangkis',
+    'Gulat',
+    'OSIS',
+    'MPK',
+  ]);
+
+  const teachers = [
+    { id: 'G1', fullName: 'Pak Budi' },
+    { id: 'G2', fullName: 'Bu Siti' },
+  ];
+
+  // Assign first coach for Voli Putra
+  let list = assignExtracurricularCoach([], {
+    extracurricular: 'Voli Putra',
+    teacherId: 'G1',
+    coachName: 'Pak Budi',
+    academicYear: '2026/2027',
+    semester: 'Ganjil',
+    scheduleNote: 'Selasa 15.30',
+  });
+  assert.equal(list.length, 1);
+  assert.equal(list[0].isActive, true);
+  assert.equal(resolveExtracurricularCoachName(list[0], teachers), 'Pak Budi');
+
+  // Re-assigning Voli Putra in same period archives previous and adds new active record
+  list = assignExtracurricularCoach(list, {
+    extracurricular: 'Voli Putra',
+    teacherId: 'G2',
+    coachName: 'Bu Siti',
+    academicYear: '2026/2027',
+    semester: 'Ganjil',
+  });
+  assert.equal(list.length, 2);
+  assert.equal(list[0].isActive, true);
+  assert.equal(list[0].teacherId, 'G2');
+  assert.equal(list[1].isActive, false);
+  assert.ok(list[1].endedAt);
+
+  // Assign external/manual coach for Gulat
+  list = assignExtracurricularCoach(list, {
+    extracurricular: 'Gulat',
+    teacherId: '',
+    coachName: 'Pelatih Dedi',
+    academicYear: '2026/2027',
+    semester: 'Ganjil',
+  });
+  assert.equal(list.length, 3);
+  assert.equal(resolveExtracurricularCoachName(list[0], teachers), 'Pelatih Dedi');
+
+  // Filter by dropdown value & status
+  const activeVoli = filterExtracurricularAssignments(list, teachers, {
+    extracurricular: 'Voli Putra',
+    status: 'ACTIVE',
+  });
+  assert.equal(activeVoli.length, 1);
+  assert.equal(activeVoli[0].teacherId, 'G2');
+
+  const gulatSearch = filterExtracurricularAssignments(list, teachers, {
+    extracurricular: 'ALL',
+    query: 'dedi',
+  });
+  assert.equal(gulatSearch.length, 1);
+  assert.equal(gulatSearch[0].extracurricular, 'Gulat');
+
+  // Deactivate & delete
+  const archived = deactivateExtracurricularCoach(list, list[0].id);
+  assert.equal(archived[0].isActive, false);
+
+  const deletedTeacherCleaned = clearTeacherFromExtracurriculars(archived, teachers, 'G2');
+  const g2Entry = deletedTeacherCleaned.find((x) => x.coachName === 'Bu Siti');
+  assert.equal(g2Entry?.teacherId, '');
+  assert.equal(g2Entry?.isActive, false);
+
+  const afterDelete = deleteExtracurricularCoach(deletedTeacherCleaned, deletedTeacherCleaned[0].id);
+  assert.equal(afterDelete.length, 2);
+});
+
+
 

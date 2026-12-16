@@ -8,6 +8,7 @@ export const NAV_LABELS: Record<NavSection, string> = {
   teachers: 'Data Guru',
   classes: 'Data Kelas',
   homeroom: 'Wali Kelas',
+  extracurricular: 'Pembina Ekskul',
   students: 'Data Siswa',
   'class-roster': 'Siswa Per Kelas',
   attendance: 'Absensi Sekali Klik',
@@ -55,4 +56,41 @@ export function peekBackTarget(
   visibleIds: Set<NavSection>
 ): NavSection | null {
   return popNavHistory(history, current, visibleIds).target;
+}
+
+export function isAdminOnlySection(section: NavSection): boolean {
+  return section === 'settings';
+}
+
+export function canAccessNavSection(
+  section: NavSection,
+  isAdmin: boolean,
+  hasPermission = true
+): boolean {
+  if (isAdminOnlySection(section)) {
+    return isAdmin;
+  }
+  return isAdmin || hasPermission;
+}
+
+export function resolveSafeNavSection(
+  section: NavSection,
+  visibleIds: Set<NavSection>
+): NavSection {
+  return visibleIds.has(section) ? section : 'dashboard';
+}
+
+export function pickMobileDockSecondaryTarget(
+  visibleIds: Set<NavSection>
+): { target: NavSection; label: string; kind: 'grades' | 'reports' | 'settings' | 'master-data' } {
+  if (visibleIds.has('grades')) {
+    return { target: 'grades', label: 'Nilai', kind: 'grades' };
+  }
+  if (visibleIds.has('reports')) {
+    return { target: 'reports', label: 'Laporan', kind: 'reports' };
+  }
+  if (visibleIds.has('settings')) {
+    return { target: 'settings', label: 'Setelan', kind: 'settings' };
+  }
+  return { target: 'master-data', label: 'Master', kind: 'master-data' };
 }

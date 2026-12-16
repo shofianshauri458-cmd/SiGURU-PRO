@@ -13,6 +13,7 @@ export type NavSection =
   | 'teachers'
   | 'classes'
   | 'homeroom'
+  | 'extracurricular'
   | 'students'
   | 'class-roster'
   | 'attendance'
@@ -170,6 +171,36 @@ export interface WaliKelasAssignment {
   endedAt?: string;
 }
 
+export type ExtracurricularName =
+  | 'Voli Putra'
+  | 'Voli Putri'
+  | 'Basket Putra'
+  | 'Basket Putri'
+  | 'Futsal Putra'
+  | 'Futsal Putri'
+  | 'Pramuka'
+  | 'PMR'
+  | 'Paskibra'
+  | 'English Club'
+  | 'Sepakbola'
+  | 'Bulutangkis'
+  | 'Gulat'
+  | 'OSIS'
+  | 'MPK';
+
+export interface ExtracurricularAssignment {
+  id: string;
+  extracurricular: ExtracurricularName | string;
+  teacherId: string;
+  coachName?: string;
+  academicYear: string;
+  semester: SemesterType;
+  scheduleNote?: string;
+  isActive: boolean;
+  assignedAt: string;
+  endedAt?: string;
+}
+
 export interface StudentAcademicEvent {
   id: string;
   date: string;
@@ -307,6 +338,7 @@ export interface AppDatabase {
   teachers: Teacher[];
   classes: SchoolClass[];
   waliKelasHistory: WaliKelasAssignment[];
+  extracurricularAssignments: ExtracurricularAssignment[];
   students: Student[];
   attendance: AttendanceRecord[];
   grades: GradeRecord[];

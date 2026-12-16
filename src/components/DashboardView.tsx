@@ -300,7 +300,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     { id: 'import-export', label: 'Import & Export', desc: 'XLSX, CSV & Template', icon: <FileSpreadsheet className="w-5 h-5" />, accentClass: 'bg-cyan-500/20 text-cyan-300', visible: isAdmin || currentUser.permissions.canExportData },
     { id: 'lesson-docs', label: 'Perangkat Ajar', desc: 'Modul Ajar, Prota, RPP', icon: <BookOpen className="w-5 h-5" />, accentClass: 'bg-purple-500/20 text-purple-300', visible: isAdmin || currentUser.permissions.canManageDocs },
     { id: 'reports', label: 'Pusat Laporan', desc: 'Cetak PDF, Excel, Word', icon: <FileText className="w-5 h-5" />, accentClass: 'bg-blue-500/20 text-blue-300', visible: isAdmin || currentUser.permissions.canViewReports },
-    { id: 'settings', label: 'Pengaturan', desc: 'Tema, backup & sinkron', icon: <Settings className="w-5 h-5" />, accentClass: 'bg-emerald-500/20 text-emerald-300', visible: true },
+    { id: 'settings', label: 'Pengaturan', desc: 'Tema, backup & sinkron', icon: <Settings className="w-5 h-5" />, accentClass: 'bg-emerald-500/20 text-emerald-300', visible: isAdmin },
   ];
   const quickMenus = rawMenus.filter((m) => m.visible);
 
@@ -398,13 +398,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {isDark ? <Sun className="w-3.5 h-3.5 text-orange-300" /> : <Moon className="w-3.5 h-3.5 text-cyan-300" />}
               <span>{isDark ? 'Mode Terang' : 'Mode Dark Navy'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('settings')}
-              className="font-semibold text-cyan-300 hover:underline whitespace-nowrap cursor-pointer"
-            >
-              Pengaturan
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="font-semibold text-cyan-300 hover:underline whitespace-nowrap cursor-pointer"
+              >
+                Pengaturan
+              </button>
+            )}
           </div>
         </div>
       </section>

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { Check, KeyRound, Shield, Trash2, UserCheck, UserPlus, UserX, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Copy, KeyRound, RefreshCw, Shield, Trash2, UserCheck, UserPlus, UserX, X } from 'lucide-react';
 import type { ActivityLog, SchoolClass, UserAccount, UserPermissions, UserRole, UserStatus } from '../types';
-import { DEFAULT_GURU_PERMISSIONS, FULL_ADMIN_PERMISSIONS, generateSalt, hashPassword } from '../utils/auth';
+import { DEFAULT_GURU_PERMISSIONS, findUserByIdentifier, FULL_ADMIN_PERMISSIONS, generateInvitationCode, generateSalt, hashPassword, normalizeInvitationCode } from '../utils/auth';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { generateInternalId } from '../utils/calculations';
 
 interface UsersViewProps {
@@ -10,6 +11,9 @@ interface UsersViewProps {
   subjects: string[];
   activityLogs: ActivityLog[];
   currentUser: UserAccount;
+  schoolName?: string;
+  invitationCode?: string;
+  onUpdateInvitationCode?: (nextCode: string) => void;
   onAddUser: (user: UserAccount) => void;
   onUpdateUser: (user: UserAccount) => void;
   onDeleteUser: (userId: string) => void;
@@ -23,6 +27,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
   subjects,
   activityLogs,
   currentUser,
+  schoolName,
+  invitationCode = '',
+  onUpdateInvitationCode,
   onAddUser,
   onUpdateUser,
   onDeleteUser,
@@ -32,6 +39,16 @@ export const UsersView: React.FC<UsersViewProps> = ({
   const [tab, setTab] = useState<'list' | 'pending' | 'logs'>('list');
   const [editingUser, setEditingUser] = useState<UserAccount | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
+
+  // Invitation code management state
+  const [editingInviteCode, setEditingInviteCode] = useState(false);
+  const [inviteCodeInput, setInviteCodeInput] = useState(invitationCode);
+  const [inviteCodeError, setInviteCodeError] = useState('');
+  const [inviteCodeCopied, setInviteCodeCopied] = useState(false);
+
+  useEffect(() => {
+    setInviteCodeInput(invitationCode);
+  }, [invitationCode]);
 
   // Add user form
   const [fullName, setFullName] = useState('');
@@ -56,8 +73,28 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !email.trim() || !password) {
+    const trimmedName = fullName.trim();
+    const trimmedEmail = email.trim().toLowerCase();
+    const trimmedNip = nip.trim();
+    const trimmedPhone = phone.trim();
+
+    if (!trimmedName || !trimmedEmail || !password) {
       setFormError('Nama lengkap, Email, dan Password wajib diisi.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setFormError('Format alamat email tidak valid.');
+      return;
+    }
+    if (password.length < 6) {
+      setFormError('Password awal minimal 6 karakter.');
+      return;
+    }
+    if (
+      findUserByIdentifier(users, trimmedEmail) ||
+      (trimmedNip && findUserByIdentifier(users, trimmedNip))
+    ) {
+      setFormError('Email atau NIP sudah terdaftar pada pengguna lain.');
       return;
     }
     const salt = generateSalt();
@@ -65,11 +102,11 @@ export const UsersView: React.FC<UsersViewProps> = ({
     const now = new Date().toISOString();
     onAddUser({
       id: generateInternalId('USR'),
-      fullName: fullName.trim(),
-      email: email.trim().toLowerCase(),
-      nip: nip.trim(),
-      phone: phone.trim(),
-      username: email.trim().split('@')[0],
+      fullName: trimmedName,
+      email: trimmedEmail,
+      nip: trimmedNip,
+      phone: trimmedPhone,
+      username: trimmedEmail.split('@')[0],
       role,
       status: 'active',
       passwordHash,
@@ -82,6 +119,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
     setEmail('');
     setNip('');
     setPhone('');
+    setRole('guru');
     setPassword('Guru123!');
     setFormError('');
     setShowAddForm(false);
@@ -175,10 +213,10 @@ export const UsersView: React.FC<UsersViewProps> = ({
           <button
             type="button"
             onClick={() => setShowAddForm((prev) => !prev)}
-            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2 whitespace-nowrap"
+            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer"
           >
             <UserPlus className="w-4 h-4" />
-            <span>Tambah Pengguna</span>
+            <span>Buat Akun Guru / User</span>
           </button>
         </div>
       </div>
@@ -192,7 +230,130 @@ export const UsersView: React.FC<UsersViewProps> = ({
         </div>
       )}
 
-      <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/70 w-fit">
+      {/* Guru Registration Invitation Code Card */}
+      <section
+        aria-label="Kode Undangan Pendaftaran Guru"
+        className="glass-surface rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
+      >
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <KeyRound className="w-4 h-4 theme-accent-text shrink-0" />
+              <span>Kode Undangan Pendaftaran Guru</span>
+            </span>
+            {!editingInviteCode && (
+              <code className="px-2.5 py-1 rounded-lg bg-blue-600/10 dark:bg-blue-500/20 border border-blue-500/30 font-mono text-xs font-bold text-blue-700 dark:text-blue-300 select-all">
+                {invitationCode || 'Belum diatur'}
+              </code>
+            )}
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            Bagikan kode ini kepada guru yang mendaftar melalui menu <strong>Daftar Guru Baru</strong> pada halaman login.
+          </p>
+          {inviteCodeError && (
+            <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+              {inviteCodeError}
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!editingInviteCode ? (
+            <>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!invitationCode) return;
+                  const ok = await copyTextToClipboard(invitationCode);
+                  if (ok) {
+                    setInviteCodeCopied(true);
+                    setTimeout(() => setInviteCodeCopied(false), 2000);
+                  }
+                }}
+                disabled={!invitationCode}
+                className="px-3.5 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 hover:bg-white dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+              >
+                {inviteCodeCopied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Kode Disalin</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 theme-accent-text" />
+                    <span>Salin Kode</span>
+                  </>
+                )}
+              </button>
+              {onUpdateInvitationCode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInviteCodeInput(invitationCode);
+                    setInviteCodeError('');
+                    setEditingInviteCode(true);
+                  }}
+                  className="px-3.5 py-2 rounded-xl btn-theme-primary text-xs font-semibold cursor-pointer"
+                >
+                  Ubah Kode
+                </button>
+              )}
+            </>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const normalized = normalizeInvitationCode(inviteCodeInput);
+                if (normalized.length < 4) {
+                  setInviteCodeError('Kode undangan minimal 4 karakter.');
+                  return;
+                }
+                setInviteCodeError('');
+                onUpdateInvitationCode?.(normalized);
+                setEditingInviteCode(false);
+              }}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <input
+                type="text"
+                aria-label="Kode Undangan Pendaftaran Guru"
+                value={inviteCodeInput}
+                onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
+                placeholder="Contoh: CILAMAYA-2026"
+                className="px-3 py-2 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-300/80 dark:border-slate-700 text-xs font-mono font-semibold uppercase w-44"
+              />
+              <button
+                type="button"
+                onClick={() => setInviteCodeInput(generateInvitationCode(schoolName))}
+                title="Buat kode acak baru"
+                className="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Acak</span>
+              </button>
+              <button
+                type="submit"
+                className="px-3.5 py-2 rounded-xl btn-theme-primary text-xs font-semibold cursor-pointer"
+              >
+                Simpan
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingInviteCode(false);
+                  setInviteCodeError('');
+                  setInviteCodeInput(invitationCode);
+                }}
+                className="px-3 py-2 rounded-xl border border-slate-300/70 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+            </form>
+          )}
+        </div>
+      </section>
+
+      <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/70 w-fit max-w-full overflow-x-auto">
         <button
           type="button"
           onClick={() => { setTab('list'); setActionError(''); }}
@@ -225,9 +386,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
       {showAddForm && (
         <form onSubmit={handleCreateUser} className="glass-surface rounded-2xl p-6 space-y-4">
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-            Tambah Akun Pengguna Baru
+            Buat Akun Guru / Pengguna Baru
           </h2>
-          {formError && <p className="text-sm text-red-600 dark:text-red-400">{formError}</p>}
+          {formError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{formError}</p>}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label htmlFor="new-u-name" className="block text-xs font-semibold mb-1">Nama Lengkap *</label>

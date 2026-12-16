@@ -166,6 +166,7 @@ export function buildMasterSheetValues(
     ['Data Guru', db.teachers.length],
     ['Data Kelas', db.classes.length],
     ['Wali Kelas (Riwayat & Aktif)', db.waliKelasHistory.length],
+    ['Pembina Ekstrakurikuler', db.extracurricularAssignments?.length ?? 0],
     ['Data Siswa', db.students.length],
     ['Absensi Siswa', db.attendance.length],
     ['Nilai Siswa', db.grades.length],

@@ -1,4 +1,4 @@
-import type { UserAccount, UserPermissions } from '../types';
+import type { UserAccount, UserPermissions, UserRole } from '../types';
 
 export const DEFAULT_GURU_PERMISSIONS: UserPermissions = {
   canManageSchool: false,
@@ -78,7 +78,11 @@ export async function verifyUserPassword(user: UserAccount, password: string): P
   return computed === user.passwordHash;
 }
 
-export function findUserByIdentifier(users: UserAccount[], identifier: string): UserAccount | undefined {
+export function findUserByIdentifier(
+  users: UserAccount[],
+  identifier: string,
+  preferredRole?: UserRole
+): UserAccount | undefined {
   const normalized = identifier.trim().toLowerCase();
   if (!normalized) return undefined;
   const normalizedPhone = normalized.replace(/[\s-]+/g, '');
@@ -97,7 +101,58 @@ export function findUserByIdentifier(users: UserAccount[], identifier: string): 
   });
 
   if (matches.length === 0) return undefined;
+  if (preferredRole) {
+    const exactActive = matches.find((u) => u.role === preferredRole && u.status === 'active');
+    if (exactActive) return exactActive;
+    const exactRole = matches.find((u) => u.role === preferredRole);
+    if (exactRole) return exactRole;
+  }
   return matches.find((u) => u.status === 'active') ?? matches[0];
+}
+
+export type PortalValidationResult =
+  | { ok: true; user: UserAccount }
+  | { ok: false; reason: 'not-found' | 'pending' | 'inactive' | 'wrong-portal'; message: string };
+
+export function validatePortalUser(
+  user: UserAccount | undefined,
+  portalRole: UserRole
+): PortalValidationResult {
+  if (!user) {
+    return {
+      ok: false,
+      reason: 'not-found',
+      message:
+        portalRole === 'admin'
+          ? 'Akun Admin tidak ditemukan. Periksa Email, Username, NIP, atau Nomor HP Admin Anda.'
+          : 'Akun Guru tidak ditemukan. Periksa Email, NIP, atau Nomor HP Anda.',
+    };
+  }
+  if (user.role !== portalRole) {
+    return {
+      ok: false,
+      reason: 'wrong-portal',
+      message:
+        portalRole === 'admin'
+          ? 'Akses ditolak. Akun ini terdaftar sebagai Guru, silakan masuk melalui tab Akun Guru.'
+          : 'Akun ini merupakan Akun Admin. Silakan pindah ke tab Akun Admin.',
+    };
+  }
+  if (user.status === 'pending') {
+    return {
+      ok: false,
+      reason: 'pending',
+      message: 'Akun Anda masih menunggu persetujuan Admin sekolah sebelum dapat mengakses data.',
+    };
+  }
+  if (user.status === 'inactive') {
+    return {
+      ok: false,
+      reason: 'inactive',
+      message: 'Akun ini sedang dinonaktifkan oleh Administrator sekolah.',
+    };
+  }
+  return { ok: true, user };
 }
 
 export function reconcileAdminAccounts(users: UserAccount[], seedUsers: UserAccount[]): UserAccount[] {
@@ -154,4 +209,20 @@ export function resolveInitialSessionUserId(
   }
   return null;
 }
+
+export function normalizeInvitationCode(raw: string): string {
+  return raw.trim().toUpperCase().replace(/\s+/g, '-');
+}
+
+export function generateInvitationCode(schoolName?: string): string {
+  const tokens = (schoolName ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((word) => word.length >= 3 && !['SMA', 'SMK', 'SMP', 'NEGERI', 'SWASTA', 'SEKOLAH'].includes(word));
+  const prefix = (tokens[tokens.length - 1] || 'GURU').slice(0, 8);
+  const suffix = Math.floor(1000 + Math.random() * 9000);
+  return `${prefix}-${suffix}`;
+}
+
 

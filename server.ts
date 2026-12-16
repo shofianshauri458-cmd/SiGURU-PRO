@@ -1109,7 +1109,7 @@ app.get('/api/dev/health', (req, res) => {
   res.json(buildSanitizedDevHealthReport(process.env));
 });
 
-// 17. Android Digital Asset Links for verified domain & APK ownership
+// 17. Android Digital Asset Links & ADI registration for verified domain & APK ownership
 app.get('/.well-known/assetlinks.json', async (_req, res) => {
   try {
     const payload = await getAssetLinksForServer(process.cwd());
@@ -1117,6 +1117,30 @@ app.get('/.well-known/assetlinks.json', async (_req, res) => {
     res.json(payload);
   } catch {
     res.status(500).json([]);
+  }
+});
+
+app.get('/.well-known/adi-registration.properties', async (_req, res) => {
+  try {
+    const config = await readPublicDistributionConfig(process.cwd());
+    if (!config.adiRegistrationProperties) {
+      res
+        .status(404)
+        .type('text/plain; charset=utf-8')
+        .send(
+          '# Token adi-registration.properties dari Google Play / Android Developer Console belum dipublikasikan oleh Admin.\n',
+        );
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res
+      .type('text/plain; charset=utf-8')
+      .send(`${config.adiRegistrationProperties}\n`);
+  } catch {
+    res
+      .status(500)
+      .type('text/plain; charset=utf-8')
+      .send('# Gagal memuat adi-registration.properties.\n');
   }
 });
 
@@ -1401,6 +1425,7 @@ app.post('/api/android/distribution', async (req, res) => {
     alias?: unknown;
     certificatePem?: unknown;
     apkDownloadUrl?: unknown;
+    adiRegistrationProperties?: unknown;
     releaseNotes?: unknown;
   };
 

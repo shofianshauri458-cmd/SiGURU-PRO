@@ -1,20 +1,3 @@
-import * as XLSX from 'xlsx';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import {
-  AlignmentType,
-  BorderStyle,
-  Document,
-  HeadingLevel,
-  Packer,
-  Paragraph,
-  Table,
-  TableCell,
-  TableRow,
-  TextRun,
-  WidthType,
-} from 'docx';
-import mammoth from 'mammoth';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -285,6 +268,7 @@ export async function exportToExcel(
   fileName: string,
   rows: Array<Record<string, string | number>>
 ): Promise<DownloadResult> {
+  const XLSX = await import('xlsx');
   const worksheet = XLSX.utils.json_to_sheet(rows);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName.slice(0, 31));
@@ -301,6 +285,7 @@ export async function exportToCsv(
   fileName: string,
   rows: Array<Record<string, string | number>>
 ): Promise<DownloadResult> {
+  const XLSX = await import('xlsx');
   const worksheet = XLSX.utils.json_to_sheet(rows);
   const csv = '\uFEFF' + XLSX.utils.sheet_to_csv(worksheet);
   return downloadBlob(
@@ -310,7 +295,7 @@ export async function exportToCsv(
 }
 
 export async function parseSpreadsheetFile(file: File): Promise<Array<Record<string, unknown>>> {
-  const buffer = await file.arrayBuffer();
+  const [XLSX, buffer] = await Promise.all([import('xlsx'), file.arrayBuffer()]);
   const workbook = XLSX.read(buffer, { type: 'array' });
   const firstSheetName = workbook.SheetNames[0];
   if (!firstSheetName) return [];
@@ -345,6 +330,10 @@ export async function exportOfficialPdf(options: {
   preparedBy?: string;
   signature?: Partial<ReportSignatureConfig>;
 }): Promise<DownloadResult> {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const doc = new jsPDF({ orientation: options.headers.length > 7 ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -484,7 +473,20 @@ export async function exportWordDocument(options: {
   fileName: string;
   signature?: Partial<ReportSignatureConfig>;
 }): Promise<DownloadResult> {
-  const children: Array<Paragraph | Table> = [
+  const {
+    AlignmentType,
+    BorderStyle,
+    Document,
+    HeadingLevel,
+    Packer,
+    Paragraph,
+    Table,
+    TableCell,
+    TableRow,
+    TextRun,
+    WidthType,
+  } = await import('docx');
+  const children: Array<InstanceType<typeof Paragraph> | InstanceType<typeof Table>> = [
     new Paragraph({
       alignment: AlignmentType.CENTER,
       heading: HeadingLevel.HEADING_2,
@@ -644,7 +646,10 @@ export async function exportWordDocument(options: {
 }
 
 export async function parseDocxFile(file: File): Promise<{ html: string; text: string }> {
-  const arrayBuffer = await file.arrayBuffer();
+  const [{ default: mammoth }, arrayBuffer] = await Promise.all([
+    import('mammoth'),
+    file.arrayBuffer(),
+  ]);
   const [htmlRes, textRes] = await Promise.all([
     mammoth.convertToHtml({ arrayBuffer }),
     mammoth.extractRawText({ arrayBuffer }),

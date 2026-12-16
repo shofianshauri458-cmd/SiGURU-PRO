@@ -59,12 +59,12 @@ export function buildAdiRegistrationTemplate(options?: {
   const sha256 = options?.sha256Fingerprint?.trim();
 
   const lines = [
-    '# File Kepemilikan Google Play / Android Developer Verification (ADI)',
+    '# CONTOH TEMPLATE adi-registration.properties (BUKAN TOKEN RESMI GOOGLE)',
     `# Package Name : ${packageId}`,
     ...(sha256 ? [`# SHA-256      : ${sha256}`] : []),
-    '# Petunjuk: Ganti nilai di bawah dengan isi asli dari Google Play Console / Android Developer Console bila sudah tersedia.',
-    `# Target URL: https://<domain-anda>/.well-known/adi-registration.properties`,
-    `${packageId}=VERIFIKASI_KEPEMILIKAN_GURU_ADMIN_PRO`,
+    '# WAJIB DIGANTI dengan token verifikasi asli dari Google Play Console / Android Developer Console (https://play.google.com/console).',
+    `# Target URL publik: https://<domain-anda>/.well-known/adi-registration.properties`,
+    `${packageId}=TEMPEL_TOKEN_ASLI_DARI_GOOGLE_CONSOLE`,
   ];
 
   return `${lines.join('\n')}\n`;

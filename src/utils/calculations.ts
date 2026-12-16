@@ -1,6 +1,9 @@
 import type {
+  AppDatabase,
   AttendanceCode,
   AttendanceRecord,
+  ExtracurricularAssignment,
+  ExtracurricularName,
   GradeRecord,
   GradingFormula,
   SchoolClass,
@@ -151,6 +154,7 @@ export function computeGradeStats(records: GradeRecord[]): GradeSummaryStats {
 
 export interface OverallGradeReportRow {
   studentId: string;
+  classId: string;
   studentName: string;
   h1: number | '-';
   h2: number | '-';
@@ -190,6 +194,7 @@ export function buildOverallGradeReportRows(params: {
       : -Infinity;
     return {
       studentId: student.id,
+      classId: student.classId,
       studentName: student.fullName,
       scored,
       numericScore: scored && rec ? rec.finalScore : -Infinity,
@@ -231,6 +236,7 @@ export function buildOverallGradeReportRows(params: {
 
     return {
       studentId: item.studentId,
+      classId: item.classId,
       studentName: item.studentName,
       h1: item.h1,
       h2: item.h2,
@@ -243,6 +249,510 @@ export function buildOverallGradeReportRows(params: {
       remark: item.remark,
     };
   });
+}
+
+export type SchoolReportCode =
+  | 'A_GURU'
+  | 'B_SISWA'
+  | 'C_SISWA_KELAS'
+  | 'D_WALI_KELAS'
+  | 'E_ABSEN_HARIAN'
+  | 'F_ABSEN_BULANAN'
+  | 'G_ABSEN_SEMESTER'
+  | 'H_NILAI_HARIAN'
+  | 'I_NILAI_PTS'
+  | 'J_NILAI_PAS'
+  | 'K_REKAP_NILAI'
+  | 'L_NILAI_KESELURUHAN'
+  | 'M_PERANGKAT'
+  | 'N_AKTIVITAS';
+
+export interface SchoolReportPayload {
+  title: string;
+  subtitle: string;
+  headers: string[];
+  rows: Array<Array<string | number>>;
+}
+
+export function compareNaturalText(a: string, b: string): number {
+  const segA = a.trim().match(/\d+|\D+/g) ?? [];
+  const segB = b.trim().match(/\d+|\D+/g) ?? [];
+  const len = Math.max(segA.length, segB.length);
+
+  for (let i = 0; i < len; i++) {
+    const partA = segA[i];
+    const partB = segB[i];
+    if (partA === undefined) return -1;
+    if (partB === undefined) return 1;
+
+    const isNumA = /^\d+$/.test(partA);
+    const isNumB = /^\d+$/.test(partB);
+
+    if (isNumA && isNumB) {
+      const diff = Number(partA) - Number(partB);
+      if (diff !== 0) return diff;
+      if (partA.length !== partB.length) return partA.length - partB.length;
+    } else {
+      const textCmp = partA.toLowerCase().localeCompare(partB.toLowerCase(), 'id');
+      if (textCmp !== 0) return textCmp;
+    }
+  }
+  return 0;
+}
+
+export function sortClassesByLevelAndName(classes: SchoolClass[]): SchoolClass[] {
+  const gradeOrder: Record<string, number> = { X: 1, XI: 2, XII: 3 };
+  return [...classes].sort((a, b) => {
+    const diff = (gradeOrder[a.gradeLevel] ?? 9) - (gradeOrder[b.gradeLevel] ?? 9);
+    if (diff !== 0) return diff;
+    return compareNaturalText(a.name, b.name);
+  });
+}
+
+export function sortStudentsByClassOrder(students: Student[], classes: SchoolClass[]): Student[] {
+  const sortedClasses = sortClassesByLevelAndName(classes);
+  const classRank = new Map(sortedClasses.map((c, idx) => [c.id, idx]));
+  return [...students].sort((a, b) => {
+    const rankA = classRank.get(a.classId) ?? Number.MAX_SAFE_INTEGER;
+    const rankB = classRank.get(b.classId) ?? Number.MAX_SAFE_INTEGER;
+    if (rankA !== rankB) return rankA - rankB;
+    return a.fullName.localeCompare(b.fullName, 'id');
+  });
+}
+
+export function buildSchoolReportPayload(params: {
+  db: Pick<
+    AppDatabase,
+    'school' | 'teachers' | 'classes' | 'students' | 'attendance' | 'grades' | 'lessonDocuments' | 'activityLogs'
+  >;
+  reportCode: SchoolReportCode;
+  selectedClassId: string;
+  selectedSubject: string;
+  selectedDate: string;
+  selectedMonth: string;
+}): SchoolReportPayload {
+  const { db, reportCode, selectedClassId, selectedSubject, selectedDate, selectedMonth } = params;
+  const isAllClasses = selectedClassId === 'ALL' && db.classes.length > 0;
+  const getClassName = (id: string) => db.classes.find((c) => c.id === id)?.name ?? '-';
+  const getTeacherName = (id: string) => db.teachers.find((t) => t.id === id)?.fullName ?? '-';
+
+  const className = isAllClasses ? 'Semua Kelas' : getClassName(selectedClassId);
+  const classStudents = isAllClasses
+    ? sortStudentsByClassOrder(db.students, db.classes)
+    : db.students.filter((s) => s.classId === selectedClassId);
+
+  const filterSubjectGrades = () =>
+    db.grades.filter(
+      (g) => (isAllClasses || g.classId === selectedClassId) && g.subject === selectedSubject
+    );
+
+  const pickStudentGrade = (recs: GradeRecord[], studentId: string): GradeRecord | undefined =>
+    recs.find(
+      (x) =>
+        x.studentId === studentId &&
+        x.academicYear === db.school.activeYear &&
+        x.semester === db.school.activeSemester
+    ) ?? recs.find((x) => x.studentId === studentId);
+
+  switch (reportCode) {
+      case 'A_GURU':
+        return {
+          title: 'LAPORAN DATA GURU',
+          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester}`,
+          headers: ['No', 'NIP', 'Nama Lengkap', 'Mapel', 'Jabatan', 'Status'],
+          rows: db.teachers.map((t, i) => [
+            i + 1,
+            t.nip || '-',
+            t.fullName,
+            t.subject,
+            t.position,
+            t.isActive ? 'Aktif' : 'Nonaktif',
+          ]),
+        };
+      case 'B_SISWA':
+        return {
+          title: 'LAPORAN DATA INDUK SISWA',
+          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Total ${db.students.length} siswa`,
+          headers: ['No', 'ID Internal', 'NIS/NISN', 'Nama Lengkap', 'L/P', 'Kelas', 'Status'],
+          rows: db.students.map((s, i) => [
+            i + 1,
+            s.id,
+            formatCombinedNisNisn(s.nis, s.nisn) || '-',
+            s.fullName,
+            s.gender,
+            getClassName(s.classId),
+            s.status,
+          ]),
+        };
+      case 'C_SISWA_KELAS':
+        if (isAllClasses) {
+          return {
+            title: 'LAPORAN SISWA SEMUA KELAS',
+            subtitle: `Tahun Pelajaran ${db.school.activeYear} · ${db.classes.length} Kelas (${classStudents.length} Siswa)`,
+            headers: ['No', 'NIS/NISN', 'Nama Lengkap', 'Kelas', 'L/P', 'Orang Tua', 'Status'],
+            rows: classStudents.map((s, i) => [
+              i + 1,
+              formatCombinedNisNisn(s.nis, s.nisn) || '-',
+              s.fullName,
+              getClassName(s.classId),
+              s.gender,
+              s.parentName || '-',
+              s.status,
+            ]),
+          };
+        }
+        return {
+          title: `LAPORAN SISWA KELAS ${className.toUpperCase()}`,
+          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Wali Kelas: ${getTeacherName(db.classes.find((c) => c.id === selectedClassId)?.homeroomTeacherId ?? '')}`,
+          headers: ['No', 'NIS/NISN', 'Nama Lengkap', 'L/P', 'Orang Tua', 'Status'],
+          rows: classStudents.map((s, i) => [
+            i + 1,
+            formatCombinedNisNisn(s.nis, s.nisn) || '-',
+            s.fullName,
+            s.gender,
+            s.parentName || '-',
+            s.status,
+          ]),
+        };
+      case 'D_WALI_KELAS':
+        return {
+          title: 'LAPORAN PENETAPAN WALI KELAS',
+          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester}`,
+          headers: ['No', 'Kelas', 'Tingkat', 'Jurusan', 'Wali Kelas', 'Kapasitas'],
+          rows: db.classes.map((c, i) => [
+            i + 1,
+            c.name,
+            c.gradeLevel,
+            c.major,
+            getTeacherName(c.homeroomTeacherId),
+            c.capacity,
+          ]),
+        };
+      case 'E_ABSEN_HARIAN': {
+        const recs = db.attendance.filter(
+          (a) => (isAllClasses || a.classId === selectedClassId) && a.date === selectedDate
+        );
+        if (isAllClasses) {
+          return {
+            title: 'LAPORAN ABSENSI HARIAN — SEMUA KELAS',
+            subtitle: `Tanggal ${selectedDate} · ${db.classes.length} Kelas (${classStudents.length} Siswa)`,
+            headers: ['No', 'Nama Siswa', 'Kelas', 'Status', 'Keterangan'],
+            rows: classStudents.map((s, i) => {
+              const r = recs.find((a) => a.studentId === s.id);
+              return [i + 1, s.fullName, getClassName(s.classId), r?.status ?? '-', r?.note ?? '-'];
+            }),
+          };
+        }
+        return {
+          title: `LAPORAN ABSENSI HARIAN KELAS ${className.toUpperCase()}`,
+          subtitle: `Tanggal ${selectedDate}`,
+          headers: ['No', 'Nama Siswa', 'Status', 'Keterangan'],
+          rows: classStudents.map((s, i) => {
+            const r = recs.find((a) => a.studentId === s.id);
+            return [i + 1, s.fullName, r?.status ?? '-', r?.note ?? '-'];
+          }),
+        };
+      }
+      case 'F_ABSEN_BULANAN': {
+        const recs = db.attendance.filter(
+          (a) => (isAllClasses || a.classId === selectedClassId) && a.date.startsWith(selectedMonth)
+        );
+        if (isAllClasses) {
+          return {
+            title: 'LAPORAN ABSENSI BULANAN — SEMUA KELAS',
+            subtitle: `Bulan ${selectedMonth} · ${db.classes.length} Kelas (${classStudents.length} Siswa)`,
+            headers: ['No', 'Nama Siswa', 'Kelas', 'H', 'S', 'I', 'A', 'T', '% Hadir'],
+            rows: classStudents.map((s, i) => {
+              const st = computeAttendanceStats(recs.filter((r) => r.studentId === s.id));
+              return [i + 1, s.fullName, getClassName(s.classId), st.H, st.S, st.I, st.A, st.T, `${st.presentRate}%`];
+            }),
+          };
+        }
+        return {
+          title: `LAPORAN ABSENSI BULANAN KELAS ${className.toUpperCase()}`,
+          subtitle: `Bulan ${selectedMonth}`,
+          headers: ['No', 'Nama Siswa', 'H', 'S', 'I', 'A', 'T', '% Hadir'],
+          rows: classStudents.map((s, i) => {
+            const st = computeAttendanceStats(recs.filter((r) => r.studentId === s.id));
+            return [i + 1, s.fullName, st.H, st.S, st.I, st.A, st.T, `${st.presentRate}%`];
+          }),
+        };
+      }
+      case 'G_ABSEN_SEMESTER': {
+        const recs = db.attendance.filter(
+          (a) =>
+            (isAllClasses || a.classId === selectedClassId) &&
+            a.semester === db.school.activeSemester
+        );
+        if (isAllClasses) {
+          return {
+            title: `LAPORAN ABSENSI SEMESTER ${db.school.activeSemester.toUpperCase()} — SEMUA KELAS`,
+            subtitle: `Tahun Pelajaran ${db.school.activeYear} · ${db.classes.length} Kelas (${classStudents.length} Siswa)`,
+            headers: ['No', 'Nama Siswa', 'Kelas', 'H', 'S', 'I', 'A', 'T', '% Hadir'],
+            rows: classStudents.map((s, i) => {
+              const st = computeAttendanceStats(recs.filter((r) => r.studentId === s.id));
+              return [i + 1, s.fullName, getClassName(s.classId), st.H, st.S, st.I, st.A, st.T, `${st.presentRate}%`];
+            }),
+          };
+        }
+        return {
+          title: `LAPORAN ABSENSI SEMESTER ${db.school.activeSemester.toUpperCase()} — ${className.toUpperCase()}`,
+          subtitle: `Tahun Pelajaran ${db.school.activeYear}`,
+          headers: ['No', 'Nama Siswa', 'H', 'S', 'I', 'A', 'T', '% Hadir'],
+          rows: classStudents.map((s, i) => {
+            const st = computeAttendanceStats(recs.filter((r) => r.studentId === s.id));
+            return [i + 1, s.fullName, st.H, st.S, st.I, st.A, st.T, `${st.presentRate}%`];
+          }),
+        };
+      }
+      case 'H_NILAI_HARIAN': {
+        const recs = filterSubjectGrades();
+        if (isAllClasses) {
+          return {
+            title: `LAPORAN NILAI HARIAN ${selectedSubject.toUpperCase()} — SEMUA KELAS`,
+            subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester} · ${db.classes.length} Kelas (${classStudents.length} Siswa)`,
+            headers: ['No', 'Nama Siswa', 'Kelas', 'NH1', 'NH2', 'NH3'],
+            rows: classStudents.map((s, i) => {
+              const g = pickStudentGrade(recs, s.id);
+              return [i + 1, s.fullName, getClassName(s.classId), g?.nh1 ?? '-', g?.nh2 ?? '-', g?.nh3 ?? '-'];
+            }),
+          };
+        }
+        return {
+          title: `LAPORAN NILAI HARIAN ${selectedSubject.toUpperCase()} — ${className.toUpperCase()}`,
+          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester}`,
+          headers: ['No', 'Nama Siswa', 'NH1', 'NH2', 'NH3'],
+          rows: classStudents.map((s, i) => {
+            const g = pickStudentGrade(recs, s.id);
+            return [i + 1, s.fullName, g?.nh1 ?? '-', g?.nh2 ?? '-', g?.nh3 ?? '-'];
+          }),
+        };
+      }
+      case 'I_NILAI_PTS': {
+        const recs = filterSubjectGrades();
+        if (isAllClasses) {
+          return {
+            title: `LAPORAN NILAI PTS ${selectedSubject.toUpperCase()} — SEMUA KELAS`,
+            subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester} · ${db.classes.length} Kelas (${classStudents.length} Siswa)`,
+            headers: ['No', 'Nama Siswa', 'Kelas', 'Nilai PTS', 'KKM', 'Status'],
+            rows: classStudents.map((s, i) => {
+              const g = pickStudentGrade(recs, s.id);
+              const hasPts = g?.pts !== null && g?.pts !== undefined;
+              return [
+                i + 1,
+                s.fullName,
+                getClassName(s.classId),
+                g?.pts ?? '-',
+                db.school.gradingFormula.kkm,
+                hasPts ? ((g.pts as number) >= db.school.gradingFormula.kkm ? 'Tuntas' : 'Belum') : '-',
+              ];
+            }),
+          };
+        }
+        return {
+          title: `LAPORAN NILAI PTS ${selectedSubject.toUpperCase()} — ${className.toUpperCase()}`,
+          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester}`,
+          headers: ['No', 'Nama Siswa', 'Nilai PTS', 'KKM', 'Status'],
+          rows: classStudents.map((s, i) => {
+            const g = pickStudentGrade(recs, s.id);
+            const hasPts = g?.pts !== null && g?.pts !== undefined;
+            return [
+              i + 1,
+              s.fullName,
+              g?.pts ?? '-',
+              db.school.gradingFormula.kkm,
+              hasPts ? ((g.pts as number) >= db.school.gradingFormula.kkm ? 'Tuntas' : 'Belum') : '-',
+            ];
+          }),
+        };
+      }
+      case 'J_NILAI_PAS': {
+        const recs = filterSubjectGrades();
+        if (isAllClasses) {
+          return {
+            title: `LAPORAN NILAI PAS/ASAS ${selectedSubject.toUpperCase()} — SEMUA KELAS`,
+            subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester} · ${db.classes.length} Kelas (${classStudents.length} Siswa)`,
+            headers: ['No', 'Nama Siswa', 'Kelas', 'Nilai PAS/ASAS', 'KKM', 'Status'],
+            rows: classStudents.map((s, i) => {
+              const g = pickStudentGrade(recs, s.id);
+              const hasPas = g?.pas !== null && g?.pas !== undefined;
+              return [
+                i + 1,
+                s.fullName,
+                getClassName(s.classId),
+                g?.pas ?? '-',
+                db.school.gradingFormula.kkm,
+                hasPas ? ((g.pas as number) >= db.school.gradingFormula.kkm ? 'Tuntas' : 'Belum') : '-',
+              ];
+            }),
+          };
+        }
+        return {
+          title: `LAPORAN NILAI PAS/ASAS ${selectedSubject.toUpperCase()} — ${className.toUpperCase()}`,
+          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester}`,
+          headers: ['No', 'Nama Siswa', 'Nilai PAS/ASAS', 'KKM', 'Status'],
+          rows: classStudents.map((s, i) => {
+            const g = pickStudentGrade(recs, s.id);
+            const hasPas = g?.pas !== null && g?.pas !== undefined;
+            return [
+              i + 1,
+              s.fullName,
+              g?.pas ?? '-',
+              db.school.gradingFormula.kkm,
+              hasPas ? ((g.pas as number) >= db.school.gradingFormula.kkm ? 'Tuntas' : 'Belum') : '-',
+            ];
+          }),
+        };
+      }
+      case 'K_REKAP_NILAI': {
+        const recs = filterSubjectGrades();
+        if (isAllClasses) {
+          return {
+            title: `LAPORAN REKAP NILAI AKHIR ${selectedSubject.toUpperCase()} — SEMUA KELAS`,
+            subtitle: `Bobot Harian ${db.school.gradingFormula.dailyWeight}% · PTS ${db.school.gradingFormula.ptsWeight}% · PAS ${db.school.gradingFormula.pasWeight}% · ${db.classes.length} Kelas (${classStudents.length} Siswa)`,
+            headers: ['No', 'Nama Siswa', 'Kelas', 'PTS', 'PAS', 'Nilai Akhir', 'Predikat', 'Keterangan'],
+            rows: classStudents.map((s, i) => {
+              const g = pickStudentGrade(recs, s.id);
+              return [
+                i + 1,
+                s.fullName,
+                getClassName(s.classId),
+                g?.pts ?? '-',
+                g?.pas ?? '-',
+                g?.finalScore ?? '-',
+                g?.predicate ?? '-',
+                g ? (g.passed ? 'Tuntas' : 'Belum Tuntas') : '-',
+              ];
+            }),
+          };
+        }
+        return {
+          title: `LAPORAN REKAP NILAI AKHIR ${selectedSubject.toUpperCase()} — ${className.toUpperCase()}`,
+          subtitle: `Bobot Harian ${db.school.gradingFormula.dailyWeight}% · PTS ${db.school.gradingFormula.ptsWeight}% · PAS ${db.school.gradingFormula.pasWeight}%`,
+          headers: ['No', 'Nama Siswa', 'PTS', 'PAS', 'Nilai Akhir', 'Predikat', 'Keterangan'],
+          rows: classStudents.map((s, i) => {
+            const g = pickStudentGrade(recs, s.id);
+            return [
+              i + 1,
+              s.fullName,
+              g?.pts ?? '-',
+              g?.pas ?? '-',
+              g?.finalScore ?? '-',
+              g?.predicate ?? '-',
+              g ? (g.passed ? 'Tuntas' : 'Belum Tuntas') : '-',
+            ];
+          }),
+        };
+      }
+      case 'L_NILAI_KESELURUHAN': {
+        const recs = filterSubjectGrades();
+        if (isAllClasses) {
+          const sortedClasses = sortClassesByLevelAndName(db.classes);
+          const knownClassIds = new Set(sortedClasses.map((c) => c.id));
+          const orderedOverallRows: OverallGradeReportRow[] = [];
+
+          for (const cls of sortedClasses) {
+            const clsStudents = classStudents.filter((s) => s.classId === cls.id);
+            if (clsStudents.length === 0) continue;
+            orderedOverallRows.push(
+              ...buildOverallGradeReportRows({
+                students: clsStudents,
+                grades: recs,
+                subject: selectedSubject,
+                academicYear: db.school.activeYear,
+                semester: db.school.activeSemester,
+              })
+            );
+          }
+
+          const unassignedStudents = classStudents.filter((s) => !knownClassIds.has(s.classId));
+          if (unassignedStudents.length > 0) {
+            orderedOverallRows.push(
+              ...buildOverallGradeReportRows({
+                students: unassignedStudents,
+                grades: recs,
+                subject: selectedSubject,
+                academicYear: db.school.activeYear,
+                semester: db.school.activeSemester,
+              })
+            );
+          }
+
+          return {
+            title: `LAPORAN NILAI KESELURUHAN ${selectedSubject.toUpperCase()} — SEMUA KELAS`,
+            subtitle: `TA ${db.school.activeYear} · Semester ${db.school.activeSemester} · KKM ${db.school.gradingFormula.kkm} · ${db.classes.length} Kelas (${classStudents.length} Siswa)`,
+            headers: ['No', 'Nama Siswa', 'Kelas', 'H1', 'H2', 'H3', 'PTS', 'PAS', 'Nilai Akhir', 'Ranking', 'Predikat', 'Keterangan'],
+            rows: orderedOverallRows.map((row, idx) => [
+              idx + 1,
+              row.studentName,
+              getClassName(row.classId),
+              row.h1,
+              row.h2,
+              row.h3,
+              row.pts,
+              row.pas,
+              row.finalScore,
+              row.ranking,
+              row.predicate,
+              row.remark,
+            ]),
+          };
+        }
+        const overallRows = buildOverallGradeReportRows({
+          students: classStudents,
+          grades: recs,
+          subject: selectedSubject,
+          academicYear: db.school.activeYear,
+          semester: db.school.activeSemester,
+        });
+        return {
+          title: `LAPORAN NILAI KESELURUHAN ${selectedSubject.toUpperCase()} — ${className.toUpperCase()}`,
+          subtitle: `TA ${db.school.activeYear} · Semester ${db.school.activeSemester} · KKM ${db.school.gradingFormula.kkm} (Harian ${db.school.gradingFormula.dailyWeight}%, PTS ${db.school.gradingFormula.ptsWeight}%, PAS ${db.school.gradingFormula.pasWeight}%)`,
+          headers: ['No', 'Nama Siswa', 'H1', 'H2', 'H3', 'PTS', 'PAS', 'Nilai Akhir', 'Ranking', 'Predikat', 'Keterangan'],
+          rows: overallRows.map((row, idx) => [
+            idx + 1,
+            row.studentName,
+            row.h1,
+            row.h2,
+            row.h3,
+            row.pts,
+            row.pas,
+            row.finalScore,
+            row.ranking,
+            row.predicate,
+            row.remark,
+          ]),
+        };
+      }
+      case 'M_PERANGKAT':
+        return {
+          title: 'LAPORAN PERANGKAT PEMBELAJARAN GURU',
+          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester}`,
+          headers: ['No', 'Judul Dokumen', 'Kategori', 'Mapel', 'Guru Penyusun', 'Format'],
+          rows: db.lessonDocuments.map((d, i) => [
+            i + 1,
+            d.title,
+            d.category,
+            d.subject,
+            d.teacherName,
+            d.fileType,
+          ]),
+        };
+      case 'N_AKTIVITAS':
+        return {
+          title: 'LAPORAN AKTIVITAS PENGGUNA SISTEM',
+          subtitle: `Log Audit ${db.school.name}`,
+          headers: ['No', 'Waktu', 'Pengguna', 'Peran', 'Modul', 'Aktivitas'],
+          rows: db.activityLogs.slice(0, 50).map((l, i) => [
+            i + 1,
+            new Date(l.createdAt).toLocaleString('id-ID'),
+            l.actorName,
+            l.actorRole.toUpperCase(),
+            l.module,
+            l.action,
+          ]),
+        };
+  }
 }
 
 export function hasAnyGradeScore(
@@ -839,12 +1349,7 @@ export function computeStudentsPerClassChart(
   students: Student[],
   classes: SchoolClass[]
 ): ClassStudentChartItem[] {
-  const gradeOrder: Record<string, number> = { X: 1, XI: 2, XII: 3 };
-  const sortedClasses = [...classes].sort((a, b) => {
-    const diff = (gradeOrder[a.gradeLevel] ?? 9) - (gradeOrder[b.gradeLevel] ?? 9);
-    if (diff !== 0) return diff;
-    return a.name.localeCompare(b.name, 'id');
-  });
+  const sortedClasses = sortClassesByLevelAndName(classes);
 
   return sortedClasses.map((cls) => {
     const classStudents = students.filter((s) => s.classId === cls.id);
@@ -1233,4 +1738,153 @@ export function computeDashboardAnalytics(params: {
     gradeFailedCount,
   };
 }
+
+export const EXTRACURRICULAR_OPTIONS: readonly ExtracurricularName[] = [
+  'Voli Putra',
+  'Voli Putri',
+  'Basket Putra',
+  'Basket Putri',
+  'Futsal Putra',
+  'Futsal Putri',
+  'Pramuka',
+  'PMR',
+  'Paskibra',
+  'English Club',
+  'Sepakbola',
+  'Bulutangkis',
+  'Gulat',
+  'OSIS',
+  'MPK',
+] as const;
+
+export function resolveExtracurricularCoachName(
+  assignment: Pick<ExtracurricularAssignment, 'teacherId' | 'coachName'>,
+  teachers: Array<Pick<Teacher, 'id' | 'fullName'>>
+): string {
+  if (assignment.teacherId) {
+    const teacher = teachers.find((t) => t.id === assignment.teacherId);
+    if (teacher?.fullName) return teacher.fullName;
+  }
+  const fallback = (assignment.coachName ?? '').trim();
+  return fallback || 'Belum ditetapkan';
+}
+
+export function assignExtracurricularCoach(
+  existing: ExtracurricularAssignment[],
+  params: {
+    extracurricular: string;
+    teacherId: string;
+    coachName?: string;
+    academicYear: string;
+    semester: SemesterType;
+    scheduleNote?: string;
+  }
+): ExtracurricularAssignment[] {
+  const extracurricular = params.extracurricular.trim();
+  const teacherId = params.teacherId.trim();
+  const coachName = (params.coachName ?? '').trim();
+  const academicYear = params.academicYear.trim();
+  const scheduleNote = (params.scheduleNote ?? '').trim();
+
+  if (!extracurricular || (!teacherId && !coachName)) {
+    return existing;
+  }
+
+  const now = new Date().toISOString();
+  const archived = existing.map((item) => {
+    if (
+      item.extracurricular === extracurricular &&
+      item.academicYear === academicYear &&
+      item.semester === params.semester &&
+      item.isActive
+    ) {
+      return { ...item, isActive: false, endedAt: now };
+    }
+    return item;
+  });
+
+  const nextEntry: ExtracurricularAssignment = {
+    id: generateInternalId('EKS'),
+    extracurricular,
+    teacherId,
+    coachName: coachName || undefined,
+    academicYear,
+    semester: params.semester,
+    scheduleNote: scheduleNote || undefined,
+    isActive: true,
+    assignedAt: now,
+  };
+
+  return [nextEntry, ...archived];
+}
+
+export function deactivateExtracurricularCoach(
+  existing: ExtracurricularAssignment[],
+  assignmentId: string
+): ExtracurricularAssignment[] {
+  const now = new Date().toISOString();
+  return existing.map((item) =>
+    item.id === assignmentId && item.isActive ? { ...item, isActive: false, endedAt: now } : item
+  );
+}
+
+export function deleteExtracurricularCoach(
+  existing: ExtracurricularAssignment[],
+  assignmentId: string
+): ExtracurricularAssignment[] {
+  return existing.filter((item) => item.id !== assignmentId);
+}
+
+export function filterExtracurricularAssignments(
+  assignments: ExtracurricularAssignment[],
+  teachers: Array<Pick<Teacher, 'id' | 'fullName'>>,
+  filters: {
+    extracurricular?: string;
+    status?: 'ALL' | 'ACTIVE' | 'ARCHIVE';
+    query?: string;
+  }
+): ExtracurricularAssignment[] {
+  const targetEkskul = (filters.extracurricular ?? 'ALL').trim();
+  const status = filters.status ?? 'ALL';
+  const q = (filters.query ?? '').trim().toLowerCase();
+
+  return assignments.filter((item) => {
+    if (targetEkskul !== 'ALL' && targetEkskul !== '' && item.extracurricular !== targetEkskul) {
+      return false;
+    }
+    if (status === 'ACTIVE' && !item.isActive) return false;
+    if (status === 'ARCHIVE' && item.isActive) return false;
+    if (!q) return true;
+    const coach = resolveExtracurricularCoachName(item, teachers).toLowerCase();
+    return (
+      item.extracurricular.toLowerCase().includes(q) ||
+      coach.includes(q) ||
+      item.academicYear.toLowerCase().includes(q) ||
+      (item.scheduleNote ?? '').toLowerCase().includes(q)
+    );
+  });
+}
+
+export function clearTeacherFromExtracurriculars(
+  assignments: ExtracurricularAssignment[],
+  teachers: Array<Pick<Teacher, 'id' | 'fullName'>>,
+  deletedTeacherId?: string
+): ExtracurricularAssignment[] {
+  const now = new Date().toISOString();
+  return assignments.map((item) => {
+    if (deletedTeacherId && item.teacherId !== deletedTeacherId) {
+      return item;
+    }
+    if (!item.teacherId) return item;
+    const preservedName = resolveExtracurricularCoachName(item, teachers);
+    return {
+      ...item,
+      teacherId: '',
+      coachName: preservedName !== 'Belum ditetapkan' ? preservedName : item.coachName,
+      isActive: false,
+      endedAt: item.endedAt ?? now,
+    };
+  });
+}
+
 

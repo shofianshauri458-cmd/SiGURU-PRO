@@ -134,7 +134,7 @@ jobs:
           npx cap sync android
           npx tsx scripts/generate-android-icons.ts
           npx tsx scripts/configure-android-build.ts
-          cd android && ./gradlew assembleUserRelease --no-daemon
+          cd android && ./gradlew assembleUserRelease bundleUserRelease --no-daemon
 
       - name: Build DEVELOPER Release APK (id.sch.guruadminpro.dev)
         if: ${{ (github.event.inputs.build_variant || 'both') == 'both' || github.event.inputs.build_variant == 'dev' }}
@@ -223,6 +223,20 @@ jobs:
           sign_flavor_apk "user" "GURU-ADMIN-PRO"
           sign_flavor_apk "dev" "GURU-ADMIN-PRO-DEV"
 
+          UNSIGNED_AAB="$(find "android/app/build/outputs/bundle/userRelease" -name '*.aab' 2>/dev/null | head -n 1 || true)"
+          AAB_STATUS="Tidak Dibangun"
+          if [ -n "$UNSIGNED_AAB" ]; then
+            cp "$UNSIGNED_AAB" "release-apk/GURU-ADMIN-PRO.aab"
+            jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass "$KEYSTORE_PASS" \
+              -keypass "$KEY_PASS" \
+              "release-apk/GURU-ADMIN-PRO.aab" \
+              "$KEY_ALIAS"
+            jarsigner -verify -certs "release-apk/GURU-ADMIN-PRO.aab" > /dev/null
+            AAB_STATUS="Tersedia (GURU-ADMIN-PRO.aab siap Google Play Console)"
+          fi
+
           if [ -z "$PRIMARY_APK" ]; then
             echo "Tidak ada APK release yang dihasilkan." >&2
             exit 1
@@ -238,12 +252,14 @@ jobs:
           echo "sha256=$COLON_SHA256" >> "$GITHUB_OUTPUT"
           echo "signing_mode=$SIGNING_MODE" >> "$GITHUB_OUTPUT"
           echo "adi_status=$ADI_STATUS" >> "$GITHUB_OUTPUT"
+          echo "aab_status=$AAB_STATUS" >> "$GITHUB_OUTPUT"
           echo "version_name=1.0.${GITHUB_RUN_NUMBER:-1}" >> "$GITHUB_OUTPUT"
 
           {
-            echo "### Build Android APK Selesai (Dual Variant)"
-            echo "- **USER Package:** \`id.sch.guruadminpro.app\` (\`GURU-ADMIN-PRO.apk\`)"
-            echo "- **DEV Package:** \`id.sch.guruadminpro.dev\` (\`GURU-ADMIN-PRO-DEV.apk\`)"
+            echo "### Build Android APK & Play Store AAB Selesai"
+            echo "- **USER APK:** \`id.sch.guruadminpro.app\` (\`GURU-ADMIN-PRO.apk\`)"
+            echo "- **USER Play Store Bundle:** $AAB_STATUS"
+            echo "- **DEV APK:** \`id.sch.guruadminpro.dev\` (\`GURU-ADMIN-PRO-DEV.apk\`)"
             echo "- **Versi:** \`1.0.${GITHUB_RUN_NUMBER:-1}\` (versionCode \`${GITHUB_RUN_NUMBER:-1}\`)"
             echo "- **Mode Signing:** $SIGNING_MODE"
             echo "- **SHA-256 Fingerprint:** \`$COLON_SHA256\`"
@@ -262,19 +278,24 @@ jobs:
             Installer Android resmi **GURU ADMIN PRO** (Signed Universal Release APK, Android 8.0+).
 
             - **Varian User (Produksi Guru & Admin):** `GURU-ADMIN-PRO.apk` (`id.sch.guruadminpro.app`)
+            - **Google Play App Bundle:** `GURU-ADMIN-PRO.aab` (${{ steps.sign_apk.outputs.aab_status }})
             - **Varian Developer (Pengujian & Diagnostik):** `GURU-ADMIN-PRO-DEV.apk` (`id.sch.guruadminpro.dev`)
             - **Versi:** `${{ steps.sign_apk.outputs.version_name }}` (Build #${{ github.run_number }})
             - **Mode Signing:** ${{ steps.sign_apk.outputs.signing_mode }}
             - **SHA-256 Fingerprint:** `${{ steps.sign_apk.outputs.sha256 }}`
             - **ADI Ownership Asset:** ${{ steps.sign_apk.outputs.adi_status }}
 
-            ### Catatan Pemasangan:
-            - Untuk guru & admin sekolah, unduh **GURU-ADMIN-PRO.apk**.
-            - Untuk pengembang/QA, unduh **GURU-ADMIN-PRO-DEV.apk** (dapat dipasang berdampingan tanpa mengganggu aplikasi produksi).
-          files: release-apk/*.apk
+            ### Catatan Pemasangan & Publikasi:
+            - Untuk publikasi resmi ke Google Play Store (menghilangkan peringatan Play Protect bagi semua pengguna), unggah **GURU-ADMIN-PRO.aab** di Google Play Console.
+            - Untuk pemasangan langsung guru & admin sekolah tanpa Play Store, unduh **GURU-ADMIN-PRO.apk** setelah mendaftarkan `id.sch.guruadminpro.app`, SHA-256, dan `adi-registration.properties` di Android Developer Console.
+          files: |
+            release-apk/*.apk
+            release-apk/*.aab
           make_latest: true
 
       - uses: actions/upload-artifact@v4
         with:
           name: GURU-ADMIN-PRO-APK
-          path: release-apk/*.apk
+          path: |
+            release-apk/*.apk
+            release-apk/*.aab

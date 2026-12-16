@@ -22,6 +22,7 @@ export interface PublicDistributionConfig {
   alias: string | null;
   certificatePem: string | null;
   apkDownloadUrl: string | null;
+  adiRegistrationProperties: string | null;
   releaseNotes: string | null;
   updatedAt: string | null;
 }
@@ -33,6 +34,28 @@ export interface PublicDistributionResponse extends PublicDistributionConfig {
   hasPublicCert: boolean;
   certificateUrl: string | null;
   assetLinksUrl: string;
+  hasAdiRegistration: boolean;
+  adiRegistrationUrl: string;
+}
+
+export function sanitizeAdiRegistrationProperties(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') {
+    return null;
+  }
+  if (typeof value !== 'string') {
+    throw new Error('Isi adi-registration.properties harus berupa teks.');
+  }
+  if (value.includes('\0')) {
+    throw new Error('Isi adi-registration.properties mengandung karakter tidak valid.');
+  }
+  const normalized = value.replace(/\r\n/g, '\n').trim();
+  if (!normalized) {
+    return null;
+  }
+  if (normalized.length > 8192) {
+    throw new Error('Isi adi-registration.properties maksimal 8192 karakter.');
+  }
+  return normalized;
 }
 
 function getSigningDir(baseDir: string): string {
@@ -82,6 +105,14 @@ export async function readPublicDistributionConfig(
   } catch {
     envApkUrl = null;
   }
+  let envAdiProps: string | null = null;
+  try {
+    envAdiProps = sanitizeAdiRegistrationProperties(
+      process.env['ADI_REGISTRATION_PROPERTIES'],
+    );
+  } catch {
+    envAdiProps = null;
+  }
 
   let saved: Partial<PublicDistributionConfig> = {};
   try {
@@ -113,6 +144,15 @@ export async function readPublicDistributionConfig(
     apkDownloadUrl = envApkUrl;
   }
 
+  let adiRegistrationProperties: string | null = null;
+  try {
+    adiRegistrationProperties =
+      sanitizeAdiRegistrationProperties(saved.adiRegistrationProperties) ||
+      envAdiProps;
+  } catch {
+    adiRegistrationProperties = envAdiProps;
+  }
+
   const versionName =
     typeof saved.versionName === 'string' && saved.versionName.trim()
       ? saved.versionName.trim().slice(0, 32)
@@ -134,6 +174,7 @@ export async function readPublicDistributionConfig(
         : null,
     certificatePem,
     apkDownloadUrl,
+    adiRegistrationProperties,
     releaseNotes:
       typeof saved.releaseNotes === 'string' && saved.releaseNotes.trim()
         ? saved.releaseNotes.trim().slice(0, 600)
@@ -154,6 +195,7 @@ export async function savePublicDistributionConfig(
     alias?: unknown;
     certificatePem?: unknown;
     apkDownloadUrl?: unknown;
+    adiRegistrationProperties?: unknown;
     releaseNotes?: unknown;
   },
   baseDir: string = process.cwd(),
@@ -202,6 +244,11 @@ export async function savePublicDistributionConfig(
       ? sanitizePublicApkUrl(input.apkDownloadUrl)
       : existing.apkDownloadUrl;
 
+  const nextAdiProps =
+    input.adiRegistrationProperties !== undefined
+      ? sanitizeAdiRegistrationProperties(input.adiRegistrationProperties)
+      : existing.adiRegistrationProperties;
+
   const nextAlias =
     input.alias !== undefined
       ? typeof input.alias === 'string' && input.alias.trim()
@@ -240,6 +287,7 @@ export async function savePublicDistributionConfig(
     alias: nextAlias,
     certificatePem: nextCertPem,
     apkDownloadUrl: nextApkUrl,
+    adiRegistrationProperties: nextAdiProps,
     releaseNotes: nextReleaseNotes,
     updatedAt: new Date().toISOString(),
   };
@@ -264,6 +312,7 @@ export async function getPublicDistributionSummary(
     localApkUrl ||
     (config.apkDownloadUrl ? '/downloads/GURU-ADMIN-PRO.apk' : null);
   const hasPublicCert = Boolean(config.certificatePem);
+  const hasAdiRegistration = Boolean(config.adiRegistrationProperties);
 
   return {
     ...config,
@@ -273,6 +322,8 @@ export async function getPublicDistributionSummary(
     hasPublicCert,
     certificateUrl: hasPublicCert ? '/api/public/certificate.pem' : null,
     assetLinksUrl: '/.well-known/assetlinks.json',
+    hasAdiRegistration,
+    adiRegistrationUrl: '/.well-known/adi-registration.properties',
   };
 }
 

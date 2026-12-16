@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NavSection } from '../types';
-import { NAV_LABELS, peekBackTarget, popNavHistory, pushNavHistory } from './navigation.ts';
+import {
+  NAV_LABELS,
+  canAccessNavSection,
+  peekBackTarget,
+  pickMobileDockSecondaryTarget,
+  popNavHistory,
+  pushNavHistory,
+  resolveSafeNavSection,
+} from './navigation.ts';
 
 const ALL_VISIBLE = new Set<NavSection>(Object.keys(NAV_LABELS) as NavSection[]);
 
@@ -47,4 +55,25 @@ test('popNavHistory falls back to dashboard when deep section has empty stack an
   });
   assert.equal(peekBackTarget(['dashboard'], 'teachers', ALL_VISIBLE), 'dashboard');
   assert.equal(peekBackTarget([], 'dashboard', ALL_VISIBLE), null);
+});
+
+test('settings section is strictly restricted to admin and never picked by mobile dock for non-admin', () => {
+  assert.equal(canAccessNavSection('settings', true, true), true);
+  assert.equal(canAccessNavSection('settings', false, true), false);
+  assert.equal(canAccessNavSection('grades', false, true), true);
+
+  const guruVisible = new Set<NavSection>(['dashboard', 'master-data', 'reports']);
+  assert.equal(resolveSafeNavSection('settings', guruVisible), 'dashboard');
+  assert.deepEqual(pickMobileDockSecondaryTarget(guruVisible), {
+    target: 'reports',
+    label: 'Laporan',
+    kind: 'reports',
+  });
+
+  const minimalGuruVisible = new Set<NavSection>(['dashboard', 'master-data']);
+  assert.deepEqual(pickMobileDockSecondaryTarget(minimalGuruVisible), {
+    target: 'master-data',
+    label: 'Master',
+    kind: 'master-data',
+  });
 });

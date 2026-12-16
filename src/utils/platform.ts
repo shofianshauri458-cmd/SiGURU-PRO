@@ -16,6 +16,43 @@ export function isRunningStandalone(
   return Boolean(matchMediaStandalone || navigatorStandalone === true);
 }
 
+export interface LiteModeCheckInput {
+  userAgent: string;
+  deviceMemory?: number;
+  hardwareConcurrency?: number;
+  saveData?: boolean;
+}
+
+export function shouldUseLiteAndroidMode(input: LiteModeCheckInput): boolean {
+  const ua = (input.userAgent || '').toLowerCase();
+  const isAndroid = ua.includes('android');
+  if (!isAndroid) return false;
+
+  // Android 5/6/7/8/9 WebView devices benefit strongly from reduced blur & simplified shadows
+  const legacyAndroidMatch = ua.match(/android\s+(\d+)/);
+  if (legacyAndroidMatch && Number(legacyAndroidMatch[1]) <= 9) {
+    return true;
+  }
+
+  if (input.saveData === true) {
+    return true;
+  }
+
+  if (typeof input.deviceMemory === 'number' && input.deviceMemory > 0 && input.deviceMemory <= 3) {
+    return true;
+  }
+
+  if (
+    typeof input.hardwareConcurrency === 'number' &&
+    input.hardwareConcurrency > 0 &&
+    input.hardwareConcurrency <= 4
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export interface NativeBuildTarget {
   id: 'apk';
   platformLabel: string;

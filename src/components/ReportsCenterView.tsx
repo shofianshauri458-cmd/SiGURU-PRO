@@ -14,27 +14,13 @@ import {
 } from 'lucide-react';
 import type { AppDatabase, ReportSignatureConfig, UserAccount } from '../types';
 import {
-  buildOverallGradeReportRows,
-  computeAttendanceStats,
-  formatCombinedNisNisn,
+  buildSchoolReportPayload,
+  sortClassesByLevelAndName,
+  type SchoolReportCode,
 } from '../utils/calculations';
 import { exportOfficialPdf, exportToCsv, exportToExcel, exportWordDocument } from '../utils/documents';
 
-type ReportCode =
-  | 'A_GURU'
-  | 'B_SISWA'
-  | 'C_SISWA_KELAS'
-  | 'D_WALI_KELAS'
-  | 'E_ABSEN_HARIAN'
-  | 'F_ABSEN_BULANAN'
-  | 'G_ABSEN_SEMESTER'
-  | 'H_NILAI_HARIAN'
-  | 'I_NILAI_PTS'
-  | 'J_NILAI_PAS'
-  | 'K_REKAP_NILAI'
-  | 'L_NILAI_KESELURUHAN'
-  | 'M_PERANGKAT'
-  | 'N_AKTIVITAS';
+type ReportCode = SchoolReportCode;
 
 const REPORT_TYPES: Array<{ code: ReportCode; label: string; adminOnly?: boolean }> = [
   { code: 'A_GURU', label: 'A. Laporan Data Guru' },
@@ -248,9 +234,10 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({
   currentUser,
   onUpdateSignature,
 }) => {
+  const sortedClasses = useMemo(() => sortClassesByLevelAndName(db.classes), [db.classes]);
   const availableReports = REPORT_TYPES.filter((r) => !r.adminOnly || currentUser.role === 'admin');
   const [selectedReport, setSelectedReport] = useState<ReportCode>('A_GURU');
-  const [selectedClassId, setSelectedClassId] = useState(db.classes[0]?.id ?? '');
+  const [selectedClassId, setSelectedClassId] = useState(sortedClasses[0]?.id ?? '');
   const [selectedSubject, setSelectedSubject] = useState(db.school.subjects[0] ?? '');
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
@@ -288,12 +275,12 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({
   }, [editingSignature]);
 
   useEffect(() => {
-    if (db.classes.length === 0) {
+    if (sortedClasses.length === 0) {
       if (selectedClassId !== '') setSelectedClassId('');
-    } else if (!db.classes.some((c) => c.id === selectedClassId)) {
-      setSelectedClassId(db.classes[0].id);
+    } else if (selectedClassId !== 'ALL' && !sortedClasses.some((c) => c.id === selectedClassId)) {
+      setSelectedClassId(sortedClasses[0].id);
     }
-  }, [db.classes, selectedClassId]);
+  }, [sortedClasses, selectedClassId]);
 
   useEffect(() => {
     if (db.school.subjects.length === 0) {
@@ -303,191 +290,33 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({
     }
   }, [db.school.subjects, selectedSubject]);
 
-  const getClassName = (id: string) => db.classes.find((c) => c.id === id)?.name ?? '-';
-  const getTeacherName = (id: string) => db.teachers.find((t) => t.id === id)?.fullName ?? '-';
+  const reportPayload = useMemo(
+    () =>
+      buildSchoolReportPayload({
+        db,
+        reportCode: selectedReport,
+        selectedClassId,
+        selectedSubject,
+        selectedDate,
+        selectedMonth,
+      }),
+    [db, selectedReport, selectedClassId, selectedSubject, selectedDate, selectedMonth]
+  );
 
-  const reportPayload = useMemo(() => {
-    const className = getClassName(selectedClassId);
-    const classStudents = db.students.filter((s) => s.classId === selectedClassId);
-
-    switch (selectedReport) {
-      case 'A_GURU':
-        return {
-          title: 'LAPORAN DATA GURU',
-          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester}`,
-          headers: ['No', 'NIP', 'Nama Lengkap', 'Mapel', 'Jabatan', 'Status'],
-          rows: db.teachers.map((t, i) => [i + 1, t.nip || '-', t.fullName, t.subject, t.position, t.isActive ? 'Aktif' : 'Nonaktif']),
-        };
-      case 'B_SISWA':
-        return {
-          title: 'LAPORAN DATA INDUK SISWA',
-          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Total ${db.students.length} siswa`,
-          headers: ['No', 'ID Internal', 'NIS/NISN', 'Nama Lengkap', 'L/P', 'Kelas', 'Status'],
-          rows: db.students.map((s, i) => [i + 1, s.id, formatCombinedNisNisn(s.nis, s.nisn) || '-', s.fullName, s.gender, getClassName(s.classId), s.status]),
-        };
-      case 'C_SISWA_KELAS':
-        return {
-          title: `LAPORAN SISWA KELAS ${className.toUpperCase()}`,
-          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Wali Kelas: ${getTeacherName(db.classes.find((c) => c.id === selectedClassId)?.homeroomTeacherId ?? '')}`,
-          headers: ['No', 'NIS/NISN', 'Nama Lengkap', 'L/P', 'Orang Tua', 'Status'],
-          rows: classStudents.map((s, i) => [i + 1, formatCombinedNisNisn(s.nis, s.nisn) || '-', s.fullName, s.gender, s.parentName || '-', s.status]),
-        };
-      case 'D_WALI_KELAS':
-        return {
-          title: 'LAPORAN PENETAPAN WALI KELAS',
-          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester}`,
-          headers: ['No', 'Kelas', 'Tingkat', 'Jurusan', 'Wali Kelas', 'Kapasitas'],
-          rows: db.classes.map((c, i) => [i + 1, c.name, c.gradeLevel, c.major, getTeacherName(c.homeroomTeacherId), c.capacity]),
-        };
-      case 'E_ABSEN_HARIAN': {
-        const recs = db.attendance.filter((a) => a.classId === selectedClassId && a.date === selectedDate);
-        return {
-          title: `LAPORAN ABSENSI HARIAN KELAS ${className.toUpperCase()}`,
-          subtitle: `Tanggal ${selectedDate}`,
-          headers: ['No', 'Nama Siswa', 'Status', 'Keterangan'],
-          rows: classStudents.map((s, i) => {
-            const r = recs.find((a) => a.studentId === s.id);
-            return [i + 1, s.fullName, r?.status ?? '-', r?.note ?? '-'];
-          }),
-        };
-      }
-      case 'F_ABSEN_BULANAN': {
-        const recs = db.attendance.filter((a) => a.classId === selectedClassId && a.date.startsWith(selectedMonth));
-        return {
-          title: `LAPORAN ABSENSI BULANAN KELAS ${className.toUpperCase()}`,
-          subtitle: `Bulan ${selectedMonth}`,
-          headers: ['No', 'Nama Siswa', 'H', 'S', 'I', 'A', 'T', '% Hadir'],
-          rows: classStudents.map((s, i) => {
-            const st = computeAttendanceStats(recs.filter((r) => r.studentId === s.id));
-            return [i + 1, s.fullName, st.H, st.S, st.I, st.A, st.T, `${st.presentRate}%`];
-          }),
-        };
-      }
-      case 'G_ABSEN_SEMESTER': {
-        const recs = db.attendance.filter((a) => a.classId === selectedClassId && a.semester === db.school.activeSemester);
-        return {
-          title: `LAPORAN ABSENSI SEMESTER ${db.school.activeSemester.toUpperCase()} — ${className.toUpperCase()}`,
-          subtitle: `Tahun Pelajaran ${db.school.activeYear}`,
-          headers: ['No', 'Nama Siswa', 'H', 'S', 'I', 'A', 'T', '% Hadir'],
-          rows: classStudents.map((s, i) => {
-            const st = computeAttendanceStats(recs.filter((r) => r.studentId === s.id));
-            return [i + 1, s.fullName, st.H, st.S, st.I, st.A, st.T, `${st.presentRate}%`];
-          }),
-        };
-      }
-      case 'H_NILAI_HARIAN': {
-        const recs = db.grades.filter((g) => g.classId === selectedClassId && g.subject === selectedSubject);
-        return {
-          title: `LAPORAN NILAI HARIAN ${selectedSubject.toUpperCase()} — ${className.toUpperCase()}`,
-          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester}`,
-          headers: ['No', 'Nama Siswa', 'NH1', 'NH2', 'NH3'],
-          rows: classStudents.map((s, i) => {
-            const g = recs.find((x) => x.studentId === s.id);
-            return [i + 1, s.fullName, g?.nh1 ?? '-', g?.nh2 ?? '-', g?.nh3 ?? '-'];
-          }),
-        };
-      }
-      case 'I_NILAI_PTS': {
-        const recs = db.grades.filter((g) => g.classId === selectedClassId && g.subject === selectedSubject);
-        return {
-          title: `LAPORAN NILAI PTS ${selectedSubject.toUpperCase()} — ${className.toUpperCase()}`,
-          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester}`,
-          headers: ['No', 'Nama Siswa', 'Nilai PTS', 'KKM', 'Status'],
-          rows: classStudents.map((s, i) => {
-            const g = recs.find((x) => x.studentId === s.id);
-            const hasPts = g?.pts !== null && g?.pts !== undefined;
-            return [
-              i + 1,
-              s.fullName,
-              g?.pts ?? '-',
-              db.school.gradingFormula.kkm,
-              hasPts ? ((g.pts as number) >= db.school.gradingFormula.kkm ? 'Tuntas' : 'Belum') : '-',
-            ];
-          }),
-        };
-      }
-      case 'J_NILAI_PAS': {
-        const recs = db.grades.filter((g) => g.classId === selectedClassId && g.subject === selectedSubject);
-        return {
-          title: `LAPORAN NILAI PAS/ASAS ${selectedSubject.toUpperCase()} — ${className.toUpperCase()}`,
-          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester}`,
-          headers: ['No', 'Nama Siswa', 'Nilai PAS/ASAS', 'KKM', 'Status'],
-          rows: classStudents.map((s, i) => {
-            const g = recs.find((x) => x.studentId === s.id);
-            const hasPas = g?.pas !== null && g?.pas !== undefined;
-            return [
-              i + 1,
-              s.fullName,
-              g?.pas ?? '-',
-              db.school.gradingFormula.kkm,
-              hasPas ? ((g.pas as number) >= db.school.gradingFormula.kkm ? 'Tuntas' : 'Belum') : '-',
-            ];
-          }),
-        };
-      }
-      case 'K_REKAP_NILAI': {
-        const recs = db.grades.filter((g) => g.classId === selectedClassId && g.subject === selectedSubject);
-        return {
-          title: `LAPORAN REKAP NILAI AKHIR ${selectedSubject.toUpperCase()} — ${className.toUpperCase()}`,
-          subtitle: `Bobot Harian ${db.school.gradingFormula.dailyWeight}% · PTS ${db.school.gradingFormula.ptsWeight}% · PAS ${db.school.gradingFormula.pasWeight}%`,
-          headers: ['No', 'Nama Siswa', 'PTS', 'PAS', 'Nilai Akhir', 'Predikat', 'Keterangan'],
-          rows: classStudents.map((s, i) => {
-            const g = recs.find((x) => x.studentId === s.id);
-            return [i + 1, s.fullName, g?.pts ?? '-', g?.pas ?? '-', g?.finalScore ?? '-', g?.predicate ?? '-', g ? (g.passed ? 'Tuntas' : 'Belum Tuntas') : '-'];
-          }),
-        };
-      }
-      case 'L_NILAI_KESELURUHAN': {
-        const recs = db.grades.filter((g) => g.classId === selectedClassId && g.subject === selectedSubject);
-        const overallRows = buildOverallGradeReportRows({
-          students: classStudents,
-          grades: recs,
-          subject: selectedSubject,
-          academicYear: db.school.activeYear,
-          semester: db.school.activeSemester,
-        });
-        return {
-          title: `LAPORAN NILAI KESELURUHAN ${selectedSubject.toUpperCase()} — ${className.toUpperCase()}`,
-          subtitle: `TA ${db.school.activeYear} · Semester ${db.school.activeSemester} · KKM ${db.school.gradingFormula.kkm} (Harian ${db.school.gradingFormula.dailyWeight}%, PTS ${db.school.gradingFormula.ptsWeight}%, PAS ${db.school.gradingFormula.pasWeight}%)`,
-          headers: ['No', 'Nama Siswa', 'H1', 'H2', 'H3', 'PTS', 'PAS', 'Nilai Akhir', 'Ranking', 'Predikat', 'Keterangan'],
-          rows: overallRows.map((row, idx) => [
-            idx + 1,
-            row.studentName,
-            row.h1,
-            row.h2,
-            row.h3,
-            row.pts,
-            row.pas,
-            row.finalScore,
-            row.ranking,
-            row.predicate,
-            row.remark,
-          ]),
-        };
-      }
-      case 'M_PERANGKAT':
-        return {
-          title: 'LAPORAN PERANGKAT PEMBELAJARAN GURU',
-          subtitle: `Tahun Pelajaran ${db.school.activeYear} · Semester ${db.school.activeSemester}`,
-          headers: ['No', 'Judul Dokumen', 'Kategori', 'Mapel', 'Guru Penyusun', 'Format'],
-          rows: db.lessonDocuments.map((d, i) => [i + 1, d.title, d.category, d.subject, d.teacherName, d.fileType]),
-        };
-      case 'N_AKTIVITAS':
-        return {
-          title: 'LAPORAN AKTIVITAS PENGGUNA SISTEM',
-          subtitle: `Log Audit ${db.school.name}`,
-          headers: ['No', 'Waktu', 'Pengguna', 'Peran', 'Modul', 'Aktivitas'],
-          rows: db.activityLogs.slice(0, 50).map((l, i) => [
-            i + 1,
-            new Date(l.createdAt).toLocaleString('id-ID'),
-            l.actorName,
-            l.actorRole.toUpperCase(),
-            l.module,
-            l.action,
-          ]),
-        };
-    }
-  }, [db, selectedReport, selectedClassId, selectedSubject, selectedDate, selectedMonth]);
+  const isClassScopedReport =
+    selectedReport === 'C_SISWA_KELAS' ||
+    selectedReport === 'E_ABSEN_HARIAN' ||
+    selectedReport === 'F_ABSEN_BULANAN' ||
+    selectedReport === 'G_ABSEN_SEMESTER' ||
+    selectedReport === 'H_NILAI_HARIAN' ||
+    selectedReport === 'I_NILAI_PTS' ||
+    selectedReport === 'J_NILAI_PAS' ||
+    selectedReport === 'K_REKAP_NILAI' ||
+    selectedReport === 'L_NILAI_KESELURUHAN';
+  const exportFilePrefix =
+    isClassScopedReport && selectedClassId === 'ALL'
+      ? `${selectedReport}_SEMUA_KELAS`
+      : selectedReport;
 
   const toObjectRows = () =>
     reportPayload.rows.map((row) => {
@@ -579,12 +408,15 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({
             onChange={(e) => setSelectedClassId(e.target.value)}
             className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm"
           >
-            {db.classes.length === 0 ? (
+            {sortedClasses.length === 0 ? (
               <option value="">-- Belum ada kelas --</option>
             ) : (
-              db.classes.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))
+              <>
+                <option value="ALL">Semua Kelas</option>
+                {sortedClasses.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </>
             )}
           </select>
         </div>
@@ -630,7 +462,7 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({
               subtitle: reportPayload.subtitle,
               headers: reportPayload.headers,
               rows: reportPayload.rows,
-              fileName: `${selectedReport}.pdf`,
+              fileName: `${exportFilePrefix}.pdf`,
               preparedBy: currentUser.fullName,
               signature,
             })
@@ -642,7 +474,7 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({
         </button>
         <button
           type="button"
-          onClick={() => exportToExcel(selectedReport, `${selectedReport}.xlsx`, toObjectRows())}
+          onClick={() => exportToExcel(selectedReport, `${exportFilePrefix}.xlsx`, toObjectRows())}
           className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
         >
           <FileSpreadsheet className="w-4 h-4" />
@@ -650,7 +482,7 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({
         </button>
         <button
           type="button"
-          onClick={() => exportToCsv(`${selectedReport}.csv`, toObjectRows())}
+          onClick={() => exportToCsv(`${exportFilePrefix}.csv`, toObjectRows())}
           className="px-4 py-2.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-300/70 dark:border-slate-700 text-xs font-semibold flex items-center gap-2 cursor-pointer"
         >
           <FileSpreadsheet className="w-4 h-4" />
@@ -665,7 +497,7 @@ export const ReportsCenterView: React.FC<ReportsCenterViewProps> = ({
               subtitle: reportPayload.subtitle,
               headers: reportPayload.headers,
               rows: reportPayload.rows,
-              fileName: `${selectedReport}.docx`,
+              fileName: `${exportFilePrefix}.docx`,
               signature,
             })
           }

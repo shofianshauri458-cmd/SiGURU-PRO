@@ -45,9 +45,15 @@ export const SchoolIdentityView: React.FC<SchoolIdentityViewProps> = ({ school, 
       setError('Nama Sekolah, NPSN, dan Tahun Pelajaran Aktif wajib diisi.');
       return;
     }
+    const cleanInvite = form.invitationCode.trim().toUpperCase().replace(/\s+/g, '-');
+    if (cleanInvite.length < 4) {
+      setError('Kode Undangan Pendaftaran Guru minimal 4 karakter.');
+      return;
+    }
     setError('');
     onSave({
       ...form,
+      invitationCode: cleanInvite,
       version: form.version + 1,
       updatedAt: new Date().toISOString(),
     });
@@ -351,6 +357,23 @@ export const SchoolIdentityView: React.FC<SchoolIdentityViewProps> = ({ school, 
                 <option value="Ganjil">Ganjil</option>
                 <option value="Genap">Genap</option>
               </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="school-invitation-code" className="block text-xs font-semibold mb-1">
+                Kode Undangan Pendaftaran Guru *
+              </label>
+              <input
+                id="school-invitation-code"
+                type="text"
+                disabled={!canEdit}
+                value={form.invitationCode}
+                onChange={(e) => handleChange('invitationCode', e.target.value.toUpperCase())}
+                placeholder="Contoh: CILAMAYA-2026"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-sm font-mono uppercase"
+              />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Kode rahasia ini diminta saat guru melakukan pendaftaran mandiri di halaman login.
+              </p>
             </div>
           </div>
 
